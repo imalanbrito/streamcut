@@ -49,6 +49,8 @@ apuntando a otro ffmpeg (abre una terminal nueva o revisa `~/.zshrc`).
 tokenizer y el vocabulario quedaron en otra carpeta, cópialos junto a `model.bin`.
 
 Con `small` en int8 (CPU, M-series) un VOD de 2 h 45 min tarda ~10 min, en bloques de 15 min.
+Si se interrumpe (reinicio de Claude Desktop, Ctrl+C), volver a correr `transcribe` retoma desde el
+bloque que faltaba; si ya estaba completa no repite nada (`--force` empieza de cero).
 
 ## 4. Flujo de un stream nuevo
 

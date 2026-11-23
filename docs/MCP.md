@@ -44,7 +44,7 @@ claude mcp add streamcut --env PATH="/opt/homebrew/opt/ffmpeg-full/bin:/opt/home
 |---|---|
 | `open_project(out_dir, src?, layout?)` | Open or create the project of one stream. `out_dir` is the stream's output folder; working files go to `out_dir/_trabajo`. |
 | `project_status()` | VOD, transcript, clips (estimated duration, rendered or not), running jobs. |
-| `transcribe(model?, language?)` | Background job: mic track → `words.json` (~10 min for 3 h). |
+| `transcribe(model?, language?, force?)` | Background job: mic track → `words.json` (~10 min for 3 h). Resumes an interrupted run; skips a complete one unless `force`. |
 | `job_status(job_id?)` | State of a job: running / done / failed, result or error. |
 | `candidates(top?)` | Loudest reactions with the transcript around them. |
 | `search_transcript(query)` | Where a word or phrase is said (accent/case-insensitive). |

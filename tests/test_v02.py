@@ -170,3 +170,20 @@ def test_drop_overlap_between_blocks():
     new = [{"w": "hola", "s": 899.52, "e": 899.96}, {"w": "gente", "s": 900.1, "e": 900.4}]
     assert [w["w"] for w in drop_overlap(kept, new)] == ["gente"]
     assert drop_overlap([], new) == new
+
+
+def test_transcription_resume_point(tmp_path):
+    import json
+    from streamcut.transcribe import _stamp_seconds, chunks, read_state, resume_from
+    assert read_state(str(tmp_path)) is None and resume_from(None, 9917, 900) == 0.0
+    (tmp_path / "progress.txt").write_text("8100/9917 s of audio, 527 s elapsed, 14686 words\n")  # old runs
+    st = read_state(str(tmp_path))
+    assert st == {"done": 8100.0, "total": 9917.0, "chunk": None}
+    assert resume_from(st, 9917.2, 900) == 8100.0
+    json.dump({"done": 9917.246, "total": 9917.246, "chunk": 900}, open(tmp_path / "transcribe_state.json", "w"))
+    assert resume_from(read_state(str(tmp_path)), 9917.246, 900) is None          # complete
+    assert resume_from({"done": 1800, "total": 9917, "chunk": 600}, 9917, 900) == 0.0   # other block size
+    assert resume_from({"done": 1800, "total": 5000, "chunk": 900}, 9917, 900) == 0.0   # other audio
+    assert resume_from({"done": 1234, "total": 9917, "chunk": 900}, 9917, 900) == 0.0   # not a boundary
+    assert chunks(2000, 900, 2, start=900)[0] == (898.0, 1802.0, 900.0, 1800.0)
+    assert _stamp_seconds("[1:02:05] hola") == 3725 and _stamp_seconds("hola") is None

@@ -98,11 +98,13 @@ def job_status(job_id: str | None = None) -> dict | list:
 # ------------------------------------------------------------------------------- transcript
 
 @tool
-def transcribe(model: str = "small", language: str = "es") -> dict:
+def transcribe(model: str = "small", language: str = "es", force: bool = False) -> dict:
     """Start transcribing the microphone track (background job, ~10 min for a 3 h VOD on a Mac).
-    `model` is a faster-whisper size or a local model folder. Progress: job_status."""
+    An interrupted transcription (app restarted) resumes where it stopped; a complete one is not
+    repeated unless force=true. `model` is a faster-whisper size or a local model folder. Progress:
+    job_status."""
     p = _project()
-    jid = _jobs.start("transcribe", p.transcribe, model, language, log_dir=p.work, label="Transcripción")
+    jid = _jobs.start("transcribe", p.transcribe, model, language, force, log_dir=p.work, label="Transcripción")
     return {"job_id": jid, "progress_file": os.path.join(p.work, "progress.txt")}
 
 

@@ -19,6 +19,7 @@ def main(argv=None):
     t.add_argument("--model", default="small", help="whisper size or local model folder")
     t.add_argument("--lang", default="es")
     t.add_argument("--corrections", help="JSON {wrong: right} applied to the words")
+    t.add_argument("--force", action="store_true", help="start over (by default an interrupted run resumes)")
 
     c = sub.add_parser("candidates", help="rank loud reactions and print them with the transcript around")
     c.add_argument("--work", required=True)
@@ -89,7 +90,7 @@ def main(argv=None):
     if a.cmd == "transcribe":
         from .transcribe import transcribe
         corr = json.load(open(a.corrections)) if a.corrections else None
-        print(transcribe(a.src, a.work, layout.audio_mic_track, a.model, a.lang, corr))
+        print(transcribe(a.src, a.work, layout.audio_mic_track, a.model, a.lang, corr, force=a.force))
     elif a.cmd == "candidates":
         from .analyze import candidates
         res = candidates(os.path.join(a.work, "mic.wav"), os.path.join(a.work, "words.json"), a.top)

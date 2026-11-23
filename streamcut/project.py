@@ -391,9 +391,9 @@ class Project:
         return path
 
     # ---- long operations (called inside jobs)
-    def transcribe(self, model: str = "small", language: str = "es") -> dict:
+    def transcribe(self, model: str = "small", language: str = "es", force: bool = False) -> dict:
         from .transcribe import transcribe
-        out = transcribe(self.src, self.work, self.layout.audio_mic_track, model, language)
+        out = transcribe(self.src, self.work, self.layout.audio_mic_track, model, language, force=force)
         return {"words": out, "n_words": len(json.load(open(out)))}
 
     def render(self, clip_id: str) -> dict:
