@@ -17,10 +17,14 @@ class Layout:
     cam: tuple = (352, 272, 2, 1166)          # facecam box
     game_full: tuple = (810, 1440, 875, 0)    # 9:16 crop of the game (vertical "game" view)
     game_split: tuple = (1432, 1440, 564, 0)  # ~1:1 crop of the game (bottom half of "split")
+    zoom_y: float = 0.3                       # vertical position of the face punch-in (Z) inside the cam box: 0 top, 1 bottom
     cam_crop_w: int = 1200                    # width of the crop used for camera-only scenes
     audio_mix_track: int = 0                  # OBS track with the full mix
     audio_mic_track: int = 3                  # OBS track with only the microphone
     font: str = "Poppins"
+    blur_pad: int = 12                        # px (canvas) kept sharp around the facecam when censoring
+    blur_clip: str = "40:4"                   # boxblur strength on the 2560x1440 canvas (vertical clips)
+    blur_summary: str = "30:3"                # boxblur strength on the 1920x1080 frame (summary)
     extra: dict = field(default_factory=dict)
 
     @classmethod

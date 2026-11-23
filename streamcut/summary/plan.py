@@ -30,7 +30,8 @@ def build(spec: dict, words: list, font: str = "Poppins") -> dict:
     xf = spec.get("transitions", DEFAULT_XF)
     sub_y = spec.get("subtitle_y", 118)
     inserts = spec.get("inserts", {})
-    plan = {"T": T, "LEAD": LEAD, "inserts": inserts, "chapters": []}
+    blur = [[float(a), float(b)] for a, b in spec.get("blur", spec.get("BLUR", []))]   # VOD time
+    plan = {"T": T, "LEAD": LEAD, "inserts": inserts, "blur": blur, "chapters": []}
     k_xf = 0
     n_ch = len(spec["chapters"])
     for ci, chap in enumerate(spec["chapters"]):

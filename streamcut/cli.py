@@ -33,6 +33,17 @@ def main(argv=None):
     k.add_argument("clips_json")
     k.add_argument("--out", required=True)
     k.add_argument("--only", nargs="*", help="clip ids to render")
+    k.add_argument("--no-verify", action="store_true", help="skip the post-render checks")
+
+    v = sub.add_parser("verify", help="check rendered videos: A/V durations, silences, full decode")
+    v.add_argument("files", nargs="+")
+    v.add_argument("--no-silence", action="store_true", help="skip silencedetect")
+
+    j = sub.add_parser("concat", help="fallback for compilations: join already rendered clips")
+    j.add_argument("out")
+    j.add_argument("files", nargs="+")
+
+    sub.add_parser("doctor", help="check ffmpeg (libass, libx264), ffprobe and the subtitle font")
 
     s = sub.add_parser("summary", help="horizontal summary: plan / render / fcpxml")
     ss = s.add_subparsers(dest="step", required=True)
@@ -47,6 +58,7 @@ def main(argv=None):
     sr.add_argument("--work", required=True)
     sr.add_argument("--out", required=True)
     sr.add_argument("--chapters", nargs="*")
+    sr.add_argument("--no-verify", action="store_true", help="skip the post-render checks")
     sx = ss.add_parser("fcpxml")
     sx.add_argument("plan")
     sx.add_argument("--spec", required=True)
@@ -79,14 +91,31 @@ def main(argv=None):
         print("faces ->", a.out)
     elif a.cmd == "clips":
         from .vertical import render_all
-        render_all(a.clips_json, a.out, layout, a.only)
+        render_all(a.clips_json, a.out, layout, a.only, check=not a.no_verify)
+    elif a.cmd == "verify":
+        from .verify import verify
+        reps = [verify(f, check_silence=not a.no_silence) for f in a.files]
+        for r in reps:
+            print(r.summary())
+        if any(not r.ok for r in reps):
+            raise SystemExit(f"verification FAILED for {sum(not r.ok for r in reps)} file(s)")
+    elif a.cmd == "concat":
+        from .vertical import concat_clips
+        from .verify import verify
+        r = verify(concat_clips(a.files, a.out))
+        print(r.summary())
+        if not r.ok:
+            raise SystemExit("verification FAILED")
+    elif a.cmd == "doctor":
+        from .doctor import main as doctor
+        raise SystemExit(doctor(layout.font))
     elif a.cmd == "summary":
         if a.step == "plan":
             from .summary.plan import build_file
             build_file(a.spec, a.words, a.out, layout.font)
         elif a.step == "render":
             from .summary.render import render
-            render(a.plan, a.src, a.work, a.out, layout, a.assets, a.chapters)
+            render(a.plan, a.src, a.work, a.out, layout, a.assets, a.chapters, check=not a.no_verify)
         elif a.step == "fcpxml":
             from .summary.fcpxml import export
             export(a.plan, a.spec, a.words, a.src, a.assets, a.out, layout.audio_mix_track, a.name)

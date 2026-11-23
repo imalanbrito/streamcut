@@ -6,6 +6,9 @@ Layouts, switched automatically from the microphone level ("dynamic cuts"):
   G  game full screen
   C  camera-only scenes (mode="cam"): face-tracked crop over a blurred copy of itself
 
+Censorship (`blur_ranges`, VOD time): the game is blurred and the facecam box kept sharp; while
+a range is on screen the `G` layout becomes `S` so the face is always visible.
+
 Rendering is two-stage on purpose: every segment is first cut into its own intermediate file
 with *both* video and audio forced to the exact same length (single-input seek), then the
 pieces are concatenated. Cutting many segments in one ffmpeg graph drifts audio vs. video.
@@ -14,16 +17,20 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
+import sys
 import tempfile
 
 import numpy as np
 
-from .config import Layout
+from .censor import blur_filter, force_split, output_ranges, pad_box, piece_windows
+from .config import CANVAS_H, CANVAS_W, Layout
 from .faces import crop_x
-from .media import ffmpeg, wav_levels
+from .media import ffmpeg, filter_script_args, wav_levels
 from .subtitles import vertical_ass
 from .timeline import map_time, tighten
+from .verify import verify
 
 CAM_H = 834                  # height of the camera band in the split layout (1080 * 272/352)
 GAME_H = 1920 - CAM_H
@@ -70,15 +77,72 @@ def _enable(blocks, names):
     return "+".join(p) if p else "0"
 
 
-def render_clip(src: str, clip: dict, words: list, mic_wav: str, out_dir: str, layout: Layout,
-                faces: dict | None = None) -> str:
-    """clip = {"id","name","segs":[[a,b],...], "keep":[idx], "sub_from":t, "mode":"cam"|None, "layout":[...]}"""
+_BAD_CHARS = re.compile(r'[/\\?*"<>|]')
+
+
+def safe_title(title: str) -> str:
+    """Title -> file-name-safe text: ':' becomes ' - '; / \\ ? * " < > | are dropped."""
+    t = _BAD_CHARS.sub("", title.replace(":", " - "))
+    t = re.sub(r"\s+", " ", t).strip()
+    t = re.sub(r"(\s*-\s*){2,}", " - ", t)
+    return t.strip(" .-") or "Clip"
+
+
+def clip_title(clip: dict) -> str:
+    return clip.get("title") or clip.get("name") or str(clip.get("id", "Clip"))
+
+
+def is_compilation(clip: dict) -> bool:
+    return clip.get("kind") == "compilado"
+
+
+def output_names(clips: list) -> list:
+    """Relative output path of every clip, in order: `NN - Title.mp4` for clips (NN = position
+    among the clips, two digits) and `Compilados/Compilado N - Title.mp4` for compilations.
+    An explicit `"n"` in a clip overrides its number."""
+    names, k_clip, k_comp = [], 0, 0
+    for c in clips:
+        if is_compilation(c):
+            k_comp += 1
+            n = c.get("n", k_comp)
+            names.append(os.path.join("Compilados", f"Compilado {n} - {safe_title(clip_title(c))}.mp4"))
+        else:
+            k_clip += 1
+            n = c.get("n", k_clip)
+            names.append(f"{int(n):02d} - {safe_title(clip_title(c))}.mp4")
+    return names
+
+
+def chronology_problems(segs) -> list[str]:
+    """Human-readable warnings for segments that are not in chronological order."""
+    out = []
+    for i in range(1, len(segs)):
+        (a0, b0), (a1, b1) = segs[i - 1], segs[i]
+        if a1 < a0:
+            out.append(f"seg {i} [{a1}, {b1}] starts before seg {i - 1} [{a0}, {b0}] (goes back in time)")
+        elif a1 < b0:
+            out.append(f"seg {i} [{a1}, {b1}] overlaps seg {i - 1} [{a0}, {b0}]")
+    return out
+
+
+def render_clip(src: str, clip: dict, words: list, mic_wav: str, out: str, layout: Layout,
+                faces: dict | None = None, work: str | None = None) -> str:
+    """Render one clip to the file `out`.
+
+    clip = {"id", "title", "segs": [[a, b], ...], "keep": [idx], "sub_from": t, "mode": "cam"|None,
+            "layout": [[t0, t1, "S"|"Z"|"G"], ...], "blur_ranges": [[a, b], ...], "kind": "compilado"|None}
+    """
     segs = tighten(clip["segs"], words, clip.get("keep", []), clip.get("sub_from", 0))
     dur = sum(b - a for a, b in segs)
     cam_mode = clip.get("mode") == "cam"
-    os.makedirs(out_dir, exist_ok=True)
-    out = os.path.join(out_dir, f"{clip['id']} - {clip['name']}.mp4")
-    tmp = tempfile.mkdtemp(prefix=f"streamcut_{clip['id']}_")
+    blur = clip.get("blur_ranges") or []
+    if blur and cam_mode:
+        print(f"warning: clip {clip.get('id')}: blur_ranges are ignored in camera mode", file=sys.stderr)
+        blur = []
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    if work:
+        os.makedirs(work, exist_ok=True)
+    tmp = tempfile.mkdtemp(prefix=f"streamcut_{clip.get('id', 'clip')}_", dir=work)
     try:
         # subtitles in output time
         sub_from = clip.get("sub_from", 0)
@@ -95,6 +159,9 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out_dir: str, l
         open(ass, "w").write(vertical_ass(wout, layout.font, 1764 if cam_mode else CAM_H))
 
         blocks = clip.get("layout") or auto_layout(wav_levels(mic_wav, segs), 0.25, dur)
+        if blur:
+            blocks = force_split(blocks, output_ranges(segs, blur))
+        keep_box = pad_box(layout.cam, layout.blur_pad, CANVAS_W, CANVAS_H)
 
         # stage 1: exact-length pieces (camera mode: <=3.5 s pieces, each centred on the face)
         pieces = []
@@ -109,6 +176,9 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out_dir: str, l
             if cam_mode:
                 x = crop_x(faces or {}, a, b, layout.cam_crop_w, clip.get("cam_x", 800))
                 vf += f"crop={layout.cam_crop_w}:1440:{x}:0,"
+            censor = blur_filter(piece_windows(a, b, blur), b - a, keep_box, layout.blur_clip)
+            if censor:
+                vf += censor + ","
             vf += f"fps=60,trim=duration={b - a:.3f}"
             af = "aformat=sample_fmts=s16:sample_rates=48000:channel_layouts=stereo"
             if first:
@@ -123,7 +193,7 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out_dir: str, l
 
         # stage 2: layout, subtitles, loudness
         fc = "[0:v]setpts=PTS-STARTPTS[vc];[0:a]asetpts=PTS-STARTPTS[ac];"
-        audio = (f"[ac]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,"
+        audio = (f"[ac]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,asetpts=N/SR/TB,"
                  f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"
                  f"afade=t=out:st={max(dur - 0.25, 0):.3f}:d=0.25[aout]")
         tail = f"trim=duration={dur:.3f},setpts=PTS-STARTPTS,ass={ass},format=yuv420p[vout];"
@@ -136,7 +206,7 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out_dir: str, l
             gw, gh, gx, gy = layout.game_full
             sw, sh, sx, sy = layout.game_split
             zw, zh = int(cw * 0.74) // 2 * 2, int(ch * 0.74) // 2 * 2
-            zx, zy = cx + (cw - zw) // 2, cy + int((ch - zh) * 0.3)
+            zx, zy = cx + (cw - zw) // 2, cy + int((ch - zh) * layout.zoom_y)
             fc += (f"[vc]split=4[x1][x2][x3][x4];"
                    f"[x1]crop={gw}:{gh}:{gx}:{gy},scale=1080:1920:flags=lanczos,setsar=1[G];"
                    f"[x2]crop={cw}:{ch}:{cx}:{cy},scale=1080:{CAM_H}:flags=lanczos[cam];"
@@ -150,7 +220,7 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out_dir: str, l
                    f"enable='{_enable(blocks, 'SZ')}'," + tail + audio)
         script = os.path.join(tmp, "graph.txt")
         open(script, "w").write(fc)
-        ffmpeg("-f", "concat", "-safe", "0", "-i", os.path.join(tmp, "list.txt"), "-filter_complex_script", script,
+        ffmpeg("-f", "concat", "-safe", "0", "-i", os.path.join(tmp, "list.txt"), *filter_script_args(script),
                "-map", "[vout]", "-map", "[aout]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
                "-profile:v", "high", "-r", "60", "-g", "120", "-c:a", "aac", "-b:a", "192k",
                "-movflags", "+faststart", out)
@@ -159,16 +229,50 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out_dir: str, l
     return out
 
 
-def render_all(clips_json: str, out_dir: str, layout: Layout, only: list | None = None) -> list:
-    """clips.json: {"src","mic_wav","words","faces"(optional),"clips":[...]}"""
+def render_all(clips_json: str, out_dir: str, layout: Layout, only: list | None = None,
+               check: bool = True) -> list:
+    """clips.json: {"src","mic_wav","words","faces"(optional),"clips":[...]}
+
+    Clips go to `out_dir/NN - Title.mp4`, compilations to `out_dir/Compilados/`, temporary
+    files to `out_dir/_trabajo/` (removed after each clip). Every render is verified; if any
+    fails, SystemExit is raised after the batch with the list of problems."""
     cfg = json.load(open(clips_json))
     words = json.load(open(cfg["words"]))
     faces = json.load(open(cfg["faces"])) if cfg.get("faces") and os.path.exists(cfg["faces"]) else {}
     faces = {float(k): v for k, v in faces.items()}
-    done = []
-    for clip in cfg["clips"]:
+    names = output_names(cfg["clips"])
+    work = os.path.join(out_dir, "_trabajo")
+    done, failed = [], []
+    for clip, name in zip(cfg["clips"], names):
         if only and clip["id"] not in only:
             continue
-        done.append(render_clip(cfg["src"], clip, words, cfg["mic_wav"], out_dir, layout, faces))
-        print("ok", done[-1])
+        if is_compilation(clip):
+            for p in chronology_problems(clip["segs"]):
+                print(f"warning: compilation {clip['id']}: {p}", file=sys.stderr)
+        path = render_clip(cfg["src"], clip, words, cfg["mic_wav"], os.path.join(out_dir, name), layout, faces, work)
+        done.append(path)
+        if check:
+            rep = verify(path)
+            print(rep.summary(), flush=True)
+            if not rep.ok:
+                failed.append(rep)
+        else:
+            print("ok", path)
+    if failed:
+        raise SystemExit("verification FAILED for %d clip(s):\n%s" % (len(failed), "\n".join(r.summary() for r in failed)))
     return done
+
+
+def concat_clips(files: list, out: str) -> str:
+    """Fallback for compilations: join already rendered clips (re-encodes, keeps A/V in sync)."""
+    args, fc = [], ""
+    for i, f in enumerate(files):
+        args += ["-i", f]
+        fc += (f"[{i}:v]setsar=1,fps=60,setpts=PTS-STARTPTS[v{i}];[{i}:a]aresample=48000,"
+               f"aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a{i}];")
+    fc += "".join(f"[v{i}][a{i}]" for i in range(len(files))) + f"concat=n={len(files)}:v=1:a=1[v][a]"
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    ffmpeg(*args, "-filter_complex", fc, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast",
+           "-crf", "20", "-profile:v", "high", "-r", "60", "-g", "120", "-c:a", "aac", "-b:a", "192k",
+           "-movflags", "+faststart", out)
+    return out

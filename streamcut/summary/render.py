@@ -14,8 +14,10 @@ import json
 import os
 import shutil
 
-from ..config import Layout
-from ..media import duration, ffmpeg
+from ..censor import blur_filter, pad_box, piece_windows
+from ..config import CANVAS_W, Layout
+from ..media import duration, ffmpeg, filter_script_args
+from ..verify import verify
 
 
 def _sfx_path(assets: str, name: str) -> str:
@@ -30,6 +32,8 @@ def cut(plan: dict, src: str, work: str, cid: str, layout: Layout, assets: str =
     d = os.path.join(work, f"ch{cid}")
     os.makedirs(d, exist_ok=True)
     LEAD = plan["LEAD"]
+    blur = plan.get("blur", [])
+    keep_box = pad_box(layout.cam_at(1920, 1080), round(layout.blur_pad * 1920 / CANVAS_W), 1920, 1080)
     for i, it in enumerate(c["items"]):
         lst = []
         if it["kind"] == "insert":
@@ -40,16 +44,19 @@ def cut(plan: dict, src: str, work: str, cid: str, layout: Layout, assets: str =
             ffmpeg("-i", path, "-vf", f"setpts=PTS-STARTPTS,scale=1920:1080:force_original_aspect_ratio=decrease,"
                    f"pad=1920:1080:(ow-iw)/2:(oh-ih)/2,fps=60,trim=duration={d_ins:.3f},format=yuv420p",
                    "-af", "asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=s16:channel_layouts=stereo,"
-                          "loudnorm=I=-14:TP=-1.5,aresample=48000",
+                          "loudnorm=I=-14:TP=-1.5,aresample=48000,asetpts=N/SR/TB",
                    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "14", "-c:a", "pcm_s16le",
                    "-t", f"{d_ins:.3f}", f)
             lst.append(f"file '{f}'")
         else:
             for j, (a, b) in enumerate(it["segs"]):
                 f = os.path.join(d, f"i{i:02d}_{j:03d}.mkv")
+                censor = blur_filter(piece_windows(a, b, blur), b - a, keep_box, layout.blur_summary)
+                vf = "scale=1920:1080:flags=lanczos," + (censor + "," if censor else "") + \
+                     f"fps=60,trim=duration={b - a:.3f}"
                 ffmpeg("-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-i", src, "-map", "0:v:0",
                        "-map", f"0:a:{layout.audio_mix_track}",
-                       "-vf", f"scale=1920:1080:flags=lanczos,fps=60,trim=duration={b - a:.3f}",
+                       "-vf", vf,
                        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "14",
                        "-af", f"aformat=sample_fmts=s16:sample_rates=48000:channel_layouts=stereo,"
                               f"afade=t=in:d=0.02,afade=t=out:st={max(b - a - 0.03, 0):.3f}:d=0.03",
@@ -120,7 +127,7 @@ def encode(plan: dict, work: str, cid: str, layout: Layout, assets: str) -> str:
         post.append(f"fade=t=out:st={dur - 0.3:.3f}:d=0.3")
     post.append("format=yuv420p")
     fc.append(f"[{vcur}]" + ",".join(post) + "[vout]")
-    fc.append(f"[{acur}]atrim=duration={dur:.3f},loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,"
+    fc.append(f"[{acur}]atrim=duration={dur:.3f},loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,asetpts=N/SR/TB,"
               f"aformat=sample_fmts=fltp:channel_layouts=stereo[am]")
     mix = ["[am]"]
     for k, (t, name, vol, trim) in enumerate(c["fx"]["sfx"]):
@@ -142,7 +149,7 @@ def encode(plan: dict, work: str, cid: str, layout: Layout, assets: str) -> str:
     graph = os.path.join(d, "graph.txt")
     open(graph, "w").write(";\n".join(fc))
     out = os.path.join(work, f"chapter_{cid}.mp4")
-    ffmpeg(*inputs, "-filter_complex_script", graph, "-map", "[vout]", "-map", "[aout]",
+    ffmpeg(*inputs, *filter_script_args(graph), "-map", "[vout]", "-map", "[aout]",
            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-profile:v", "high", "-r", "60", "-g", "120",
            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", out)
     shutil.rmtree(d, ignore_errors=True)
@@ -161,17 +168,28 @@ def join(plan: dict, work: str, out: str) -> str:
 
 
 def render(plan_path: str, src: str, work: str, out: str, layout: Layout, assets: str,
-           chapters: list | None = None) -> str:
+           chapters: list | None = None, check: bool = True) -> str:
     plan = json.load(open(plan_path))
     os.makedirs(work, exist_ok=True)
+    rendered = []
     for c in plan["chapters"]:
         if chapters and c["id"] not in chapters:
             continue
         cut(plan, src, work, c["id"], layout, assets)
         path = encode(plan, work, c["id"], layout, assets)
+        rendered.append(path)
         print(f"chapter {c['id']}: video {duration(path, 'v:0'):.2f}s / audio {duration(path, 'a:0'):.2f}s "
               f"(planned {c['dur']:.2f}s)")
+    targets = rendered
     if not chapters:
         join(plan, work, out)
         print("done:", out)
+        targets = [out]
+    if check:
+        reps = [verify(p) for p in targets]
+        for r in reps:
+            print(r.summary(), flush=True)
+        bad = [r for r in reps if not r.ok]
+        if bad:
+            raise SystemExit("verification FAILED:\n" + "\n".join(r.summary() for r in bad))
     return out
