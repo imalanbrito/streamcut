@@ -95,6 +95,8 @@ fuente **Poppins** (`brew install --cask font-poppins`). Ver `docs/INSTALL-macOS
   codificar → verificar.
 - **Pistas de audio OBS** (configurables): `a:0` mezcla (lo que se publica), `a:1` juego,
   `a:3` **solo micrófono** (se usa para transcribir y para medir volumen; nunca transcribas la mezcla).
+  La mezcla = juego + micrófono (comprobado): con `music_ranges` se rearma el audio como mic + juego bajado
+  (`streamcut/audio.py`) para quitar música con derechos sin perder la voz.
 - **Normalización**: el frame se escala a 2560×1440 antes de recortar; todos los recortes de layout están
   en ese espacio.
 - **Layouts verticales**: `S` split (cámara 1080×834 arriba, juego 1080×1086 abajo), `Z` split con zoom a

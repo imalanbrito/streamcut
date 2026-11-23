@@ -99,6 +99,12 @@ summary { cursor: pointer; color: var(--muted) }
 .segs button { border: 0; background: none; padding: 0; text-align: left; cursor: pointer; color: var(--violet);
                font-family: var(--mono); font-size: 12px }
 .problems { color: var(--bad); font-size: 12px; margin: 0; padding-left: 16px }
+.desc { background: var(--soft); border-radius: 8px; padding: 8px 10px; display: grid; gap: 6px; font-size: 12.5px }
+.desc p { margin: 0; white-space: pre-wrap; word-break: break-word }
+.copy { justify-self: start; border: 1px solid var(--line); background: var(--panel); border-radius: 6px;
+        padding: 2px 10px; font-size: 12px; cursor: pointer }
+.copy:hover { border-color: var(--violet) }
+.nodesc { margin: 0; color: var(--muted); font-size: 12px }
 
 /* transcript */
 .tr { padding: 12px 16px; max-height: 340px; overflow-y: auto }
@@ -225,7 +231,7 @@ function renderClips(st) {
   [...box.children].forEach(el => { if (!ids.includes(el.dataset.id)) el.remove() });
   st.clips.forEach((c, i) => {
     let el = box.querySelector(`[data-id="${CSS.escape(c.id)}"]`);
-    const sig = JSON.stringify([c.title, c.mtime, c.verify, c.segs.length, c.duration_estimate, c.blur, c.rendering]);
+    const sig = JSON.stringify([c.title, c.mtime, c.verify, c.segs.length, c.duration_estimate, c.blur, c.music, c.description, c.rendering]);
     if (el && lastSig[c.id] === sig) return;
     lastSig[c.id] = sig;
     const real = c.verify ? c.verify.video : null;
@@ -237,7 +243,10 @@ function renderClips(st) {
         <div class="chips">${verifyPill(c)}${c.kind === "compilado" ? '<span class="chip">compilado</span>' : ""}
           <span class="chip"><span class="swatch" style="background:${color(i)}"></span> ${c.segs.length} segmentos</span>
           <span class="chip">${real ? dur(real) : `≈ ${dur(c.duration_estimate)}`}</span>
-          ${c.blur.length ? `<span class="chip">censura ×${c.blur.length}</span>` : ""}</div>
+          ${c.blur.length ? `<span class="chip">censura ×${c.blur.length}</span>` : ""}
+          ${c.music.length ? `<span class="chip" title="Música con derechos: el juego se baja en esos tramos">sin música ×${c.music.length}</span>` : ""}</div>
+        ${c.description ? `<div class="desc"><p>${esc(c.description)}</p><button type="button" class="copy" data-copy="${esc(c.description)}">Copiar descripción</button></div>`
+          : '<p class="nodesc">Sin descripción para publicar.</p>'}
         ${c.verify && !c.verify.ok ? `<ul class="problems">${c.verify.problems.map(p => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}
         <details><summary>Segmentos y lo que se dice</summary><ul class="segs">${c.segs.map(s =>
           `<li><button data-t0="${s.a}" data-t1="${s.b}">${hms(s.a)} → ${hms(s.b)}</button><span>${esc(s.text) || "<i>(sin voz)</i>"}</span></li>`).join("")}</ul></details>
@@ -282,7 +291,15 @@ function renderTimeline(st) {
 }
 
 // ---------------------------------------------------------------- interactions
-document.addEventListener("click", e => {
+document.addEventListener("click", async e => {
+  const cp = e.target.closest("[data-copy]");
+  if (cp) {
+    try { await navigator.clipboard.writeText(cp.dataset.copy); cp.textContent = "Copiada" }
+    catch (err) { const r = document.createRange(); r.selectNodeContents(cp.previousElementSibling);
+                  getSelection().removeAllRanges(); getSelection().addRange(r); cp.textContent = "Seleccionada: ⌘C" }
+    setTimeout(() => { cp.textContent = "Copiar descripción" }, 1800);
+    return;
+  }
   const b = e.target.closest("[data-t0]");
   if (b) showTranscript(+b.dataset.t0, +b.dataset.t1);
 });

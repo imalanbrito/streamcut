@@ -230,6 +230,18 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out: str, layou
     return out
 
 
+def write_description(clip: dict, video: str) -> str | None:
+    """Save the clip's `description` (text to post: hook, a question to comment, hashtags) next to
+    the video as "<same name>.txt". Returns its path, or None if the clip has no description."""
+    text = (clip.get("description") or "").strip()
+    if not text:
+        return None
+    path = os.path.splitext(video)[0] + ".txt"
+    with open(path, "w") as f:
+        f.write(text + "\n")
+    return path
+
+
 def music_silences(clip: dict, words: list) -> list:
     """Output-time spans where the game is turned down: a pause there is a real silence, on purpose."""
     if not clip.get("music_ranges"):
@@ -259,6 +271,7 @@ def render_all(clips_json: str, out_dir: str, layout: Layout, only: list | None 
             for p in chronology_problems(clip["segs"]):
                 print(f"warning: compilation {clip['id']}: {p}", file=sys.stderr)
         path = render_clip(cfg["src"], clip, words, cfg["mic_wav"], os.path.join(out_dir, name), layout, faces, work)
+        write_description(clip, path)
         done.append(path)
         if check:
             rep = verify(path, allow_silence=music_silences(clip, words))

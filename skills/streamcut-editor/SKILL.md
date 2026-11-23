@@ -39,11 +39,12 @@ Times are VOD seconds or `"h:mm:ss"`. A project folder is one stream:
 3. **Propose before rendering.** Give the user 3–8 proposals, each with: title, why it works (hook →
    story → punchline), the segments with times and what is said, estimated duration. Wait for approval
    unless they told you to go ahead.
-4. **Write the clip** with `add_clip`. Check `list_clips` → `duration_estimate` (after silence
-   trimming) is 40–65 s; adjust segments if not.
+4. **Write the clip** with `add_clip`, including a `description` (see below). Check `list_clips` →
+   `duration_estimate` (after silence trimming) is 40–65 s; adjust segments if not.
 5. **Look before rendering**: `preview_range` over each segment. Check for nudity, full names of chat
-   users on screen, and copyrighted music (in-game radio, YouTube). Fix with `blur_ranges` or by
-   moving the segment.
+   users on screen, and copyrighted music (in-game radio on screen, YouTube, a song the streamer names
+   or sings along to). Fix nudity and names with `blur_ranges`; fix music with `music_ranges` (the game
+   audio is turned down there and the voice kept). Move the segment only if neither works.
 6. **Render and verify.** `render_clip` → `job_status`. A clip is done only when `ok` is true; if
    verification fails (A/V mismatch, silence, decode errors), fix the clip (usually a segment that is
    silent or too short) and render again. Report the file names to the user.
@@ -74,6 +75,10 @@ Best clip so far: *"En búsqueda del taconcito en GTA VI"* — 78K views, 36.8 %
 - `kind: "compilado"`: many moments of one topic, **segments in chronological order**; up to ~2 min.
 - `blur_ranges`: VOD ranges where the game is blurred and the facecam stays visible — **mandatory for
   any nudity**; also for full names of chat users or personal data on screen.
+- `music_ranges`: VOD ranges with copyrighted music (radio, YouTube, Spotify). The clip keeps the
+  streamer's voice and turns the game down there, so the platform does not mute it. Cover the whole
+  time the music plays inside the clip's segments; a silent pause there is fine.
+- `description`: the text to post with the clip, saved as `NN - Título.txt` next to the video.
 
 ## Titles
 
@@ -86,13 +91,20 @@ hook style, short, concrete, curiosity or a quote:
 - "Valió la pena esperar 13 años por GTA VI"
 
 Avoid generic titles ("Momento gracioso"), clickbait that the clip does not pay off, and full names of
-chat users.
+chat users. `?` and `¿` are dropped from file names automatically; write the title naturally.
+
+## Description (always)
+
+Every clip gets a `description`: one hook line, **one question that invites comments** tied to the
+clip ("¿Ustedes también sienten que ya no disfrutan los juegos como de niños?"), and 3–5 hashtags
+(game + Mexico/streaming, e.g. `#gta6 #gtavi #streamermexicano #twitch`). This is the call to action
+the best clip lacked; it matters as much as the punchline.
 
 ## Safety (never skip)
 
 - Blur nudity (`blur_ranges`), even brief.
 - Never show or say full names of people from chat in titles; blur them on screen if readable.
-- Avoid stretches with copyrighted music (radio, YouTube playing) when possible; prefer another take.
+- Copyrighted music (radio, YouTube): prefer another take; if there is none, use `music_ranges`.
 - Don't publish anything; you only produce files for the streamer to review.
 
 ## Summary (supercut) and editable projects

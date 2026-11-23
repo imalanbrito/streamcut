@@ -52,3 +52,12 @@ def test_summary_music_silences_per_chapter_and_joined():
     assert summary_silences(plan, "02") == [[3.0, 4.0]]
     assert summary_silences(plan) == [[8.0, 9.0]]
     assert summary_silences({"chapters": plan["chapters"]}) == []
+
+
+def test_write_description(tmp_path):
+    from streamcut.vertical import write_description
+    video = str(tmp_path / "05 - Qué tal está GTA VI.mp4")
+    assert write_description({"title": "x"}, video) is None
+    path = write_description({"description": "  ¿Ustedes qué harían? #gta6 \n"}, video)
+    assert path.endswith("05 - Qué tal está GTA VI.txt")
+    assert open(path).read() == "¿Ustedes qué harían? #gta6\n"

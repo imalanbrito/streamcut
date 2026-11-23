@@ -36,6 +36,10 @@ recording.mp4 (OBS, multitrack audio)
 * `blur_ranges` (VOD time): the game is blurred and the facecam (+`blur_pad`) stays sharp, only
   during the overlap with each cut; while blurred, `G` blocks become `S` so the face is visible.
   Ignored in camera mode.
+* `music_ranges` (VOD time): copyrighted music (in-game radio, YouTube). There the cut's audio is
+  rebuilt from the OBS mic track + the game track at `music_duck_db` (-30 dB) instead of the mix, so
+  the voice stays and the music is gone; verification accepts pauses there. Summary spec: `music`.
+* `description`: text to post with the clip; written next to it as `NN - Title.txt`.
 * `segs` are trimmed to speech automatically; indices in `keep` are left as they are (gameplay).
 * `sub_from` hides subtitles before that time (e.g. game music picked up by the mic).
 * `mode: "cam"` is for scenes where the whole frame is the camera.

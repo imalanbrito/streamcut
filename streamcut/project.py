@@ -409,8 +409,9 @@ class Project:
             faces = {float(k): v for k, v in json.load(open(fp)).items()}
         path = render_clip(self.src, clip, self.words(), self.mic_wav, os.path.join(self.out, names[clip_id]),
                            self.layout, faces, self.work)
-        from .vertical import music_silences
+        from .vertical import music_silences, write_description
         rep = verify(path, allow_silence=music_silences(clip, self.words()))
         record_verify(self.work, rep)
-        return {"file": path, "ok": rep.ok, "video_s": round(rep.video, 2), "audio_s": round(rep.audio, 2),
+        desc = write_description(clip, path)
+        return {"file": path, "description_file": desc, "ok": rep.ok, "video_s": round(rep.video, 2), "audio_s": round(rep.audio, 2),
                 "problems": rep.problems, "warnings": warnings}
