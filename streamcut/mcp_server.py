@@ -165,15 +165,22 @@ def get_clip(clip_id: str) -> dict:
 
 @tool
 def add_clip(title: str, segs: list, keep: list[int] | None = None, sub_from: float | None = None,
-             kind: str | None = None, blur_ranges: list | None = None, mode: str | None = None) -> dict:
+             kind: str | None = None, blur_ranges: list | None = None, music_ranges: list | None = None,
+             mode: str | None = None, description: str | None = None) -> dict:
     """Add a clip. `segs`: [[start, end], ...] in VOD time, played in this order. `keep`: indices of
     segments not to trim (silent gameplay). `sub_from`: hide subtitles before this VOD time.
     `kind`: "compilado" for a compilation. `blur_ranges`: [[start, end], ...] VOD time to blur the game
-    (facecam stays sharp). `mode`: "cam" for camera-only scenes. Returns the clip with its id."""
+    (facecam stays sharp). `music_ranges`: [[start, end], ...] VOD time where copyrighted music plays
+    (in-game radio, YouTube): there the game audio is turned down and the voice kept, so the platform
+    does not mute the clip. `mode`: "cam" for camera-only scenes. `description`: text to post with the
+    clip (hook + a question to comment + hashtags), saved next to the video as "NN - Title.txt".
+    Returns the clip with its id."""
     p = _project()
     cfg = p.clips()
     opts = {"keep": keep, "sub_from": P.to_seconds(sub_from) if sub_from is not None else None, "kind": kind,
-            "blur_ranges": _seg_list(blur_ranges) if blur_ranges else None, "mode": mode}
+            "blur_ranges": _seg_list(blur_ranges) if blur_ranges else None,
+            "music_ranges": _seg_list(music_ranges) if music_ranges else None, "mode": mode,
+            "description": description}
     clip = P.add_clip(cfg, title, _seg_list(segs), p.vod_duration(), **opts)
     p.save_clips(cfg)
     return clip
@@ -182,13 +189,15 @@ def add_clip(title: str, segs: list, keep: list[int] | None = None, sub_from: fl
 @tool
 def update_clip(clip_id: str, changes: dict) -> dict:
     """Change fields of a clip, e.g. {"title": "...", "segs": [[a, b], ...], "keep": [2],
-    "blur_ranges": [[a, b]]}. A null value removes an optional field."""
+    "blur_ranges": [[a, b]], "music_ranges": [[a, b]], "description": "..."}. A null value removes an
+    optional field."""
     p = _project()
     cfg = p.clips()
     if "segs" in changes and changes["segs"]:
         changes["segs"] = _seg_list(changes["segs"])
-    if changes.get("blur_ranges"):
-        changes["blur_ranges"] = _seg_list(changes["blur_ranges"])
+    for k in ("blur_ranges", "music_ranges"):
+        if changes.get(k):
+            changes[k] = _seg_list(changes[k])
     clip = P.update_clip(cfg, clip_id, p.vod_duration(), **changes)
     p.save_clips(cfg)
     return clip

@@ -91,7 +91,13 @@ def _float(x: str) -> float:
         return 0.0
 
 
-def verify(path: str, check_silence: bool = True) -> Report:
+def outside(silences, allowed, tol: float = 0.15) -> list:
+    """Silences not fully inside one of the `allowed` spans (output time)."""
+    return [[s, e] for s, e in silences if not any(a - tol <= s and e <= b + tol for a, b in allowed)]
+
+
+def verify(path: str, check_silence: bool = True, allow_silence=None) -> Report:
+    """`allow_silence`: output-time spans where silence is intended (game muted for copyright)."""
     r = Report(path)
     r.video = _float(_probe(path, "v:0", "duration"))
     r.audio = _float(_probe(path, "a:0", "duration"))
@@ -106,7 +112,7 @@ def verify(path: str, check_silence: bool = True) -> Report:
     p = subprocess.run(cmd, capture_output=True, text=True)
     log = p.stderr
     if check_silence:
-        r.silences = parse_silences(log, r.audio or None)
+        r.silences = outside(parse_silences(log, r.audio or None), allow_silence or [])
     errs = [ln for ln in log.splitlines() if _is_error(ln)]
     if p.returncode != 0 and not errs:
         errs = [f"ffmpeg exited with {p.returncode}"]

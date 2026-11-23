@@ -24,6 +24,7 @@ import tempfile
 
 import numpy as np
 
+from .audio import piece_audio
 from .censor import blur_filter, force_split, output_ranges, pad_box, piece_windows
 from .config import CANVAS_H, CANVAS_W, Layout
 from .faces import crop_x
@@ -131,12 +132,14 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out: str, layou
     """Render one clip to the file `out`.
 
     clip = {"id", "title", "segs": [[a, b], ...], "keep": [idx], "sub_from": t, "mode": "cam"|None,
-            "layout": [[t0, t1, "S"|"Z"|"G"], ...], "blur_ranges": [[a, b], ...], "kind": "compilado"|None}
+            "layout": [[t0, t1, "S"|"Z"|"G"], ...], "blur_ranges": [[a, b], ...], "kind": "compilado"|None,
+            "music_ranges": [[a, b], ...]}   (music_ranges: copyrighted music -> mic + game turned down)
     """
     segs = tighten(clip["segs"], words, clip.get("keep", []), clip.get("sub_from", 0))
     dur = sum(b - a for a, b in segs)
     cam_mode = clip.get("mode") == "cam"
     blur = clip.get("blur_ranges") or []
+    music = clip.get("music_ranges") or []
     if blur and cam_mode:
         print(f"warning: clip {clip.get('id')}: blur_ranges are ignored in camera mode", file=sys.stderr)
         blur = []
@@ -181,14 +184,11 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out: str, layou
             if censor:
                 vf += censor + ","
             vf += f"fps=60,trim=duration={b - a:.3f}"
-            af = "aformat=sample_fmts=s16:sample_rates=48000:channel_layouts=stereo"
-            if first:
-                af += ",afade=t=in:d=0.015"
-            if last:
-                af += f",afade=t=out:st={max(b - a - 0.025, 0):.3f}:d=0.025"
-            ffmpeg("-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-i", src, "-map", "0:v:0",
-                   "-map", f"0:a:{layout.audio_mix_track}", "-vf", vf, "-c:v", "libx264", "-preset", "ultrafast",
-                   "-crf", "12", "-af", af, "-c:a", "pcm_s16le", "-t", f"{b - a:.3f}", f)
+            audio = piece_audio(piece_windows(a, b, music), b - a, layout.audio_mix_track, layout.audio_game_track,
+                                layout.audio_mic_track, layout.music_duck_db, first, last)
+            ffmpeg("-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-i", src, "-map", "0:v:0", *audio,
+                   "-vf", vf, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12",
+                   "-c:a", "pcm_s16le", "-t", f"{b - a:.3f}", f)
             lst.append(f"file '{f}'")
         open(os.path.join(tmp, "list.txt"), "w").write("\n".join(lst) + "\n")
 
@@ -230,6 +230,14 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out: str, layou
     return out
 
 
+def music_silences(clip: dict, words: list) -> list:
+    """Output-time spans where the game is turned down: a pause there is a real silence, on purpose."""
+    if not clip.get("music_ranges"):
+        return []
+    segs = tighten(clip["segs"], words, clip.get("keep", []), clip.get("sub_from", 0))
+    return output_ranges(segs, clip["music_ranges"])
+
+
 def render_all(clips_json: str, out_dir: str, layout: Layout, only: list | None = None,
                check: bool = True) -> list:
     """clips.json: {"src","mic_wav","words","faces"(optional),"clips":[...]}
@@ -253,7 +261,7 @@ def render_all(clips_json: str, out_dir: str, layout: Layout, only: list | None 
         path = render_clip(cfg["src"], clip, words, cfg["mic_wav"], os.path.join(out_dir, name), layout, faces, work)
         done.append(path)
         if check:
-            rep = verify(path)
+            rep = verify(path, allow_silence=music_silences(clip, words))
             record_verify(work, rep)
             print(rep.summary(), flush=True)
             if not rep.ok:

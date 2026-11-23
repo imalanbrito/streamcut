@@ -110,7 +110,8 @@ def validate_segs(segs, vod_dur: float | None = None) -> list:
     return out
 
 
-CLIP_FIELDS = {"title", "segs", "keep", "sub_from", "mode", "layout", "blur_ranges", "kind", "n", "cam_x"}
+CLIP_FIELDS = {"title", "segs", "keep", "sub_from", "mode", "layout", "blur_ranges", "music_ranges", "kind", "n",
+               "cam_x", "description"}
 
 
 def next_id(clips: list, kind: str | None) -> str:
@@ -408,7 +409,8 @@ class Project:
             faces = {float(k): v for k, v in json.load(open(fp)).items()}
         path = render_clip(self.src, clip, self.words(), self.mic_wav, os.path.join(self.out, names[clip_id]),
                            self.layout, faces, self.work)
-        rep = verify(path)
+        from .vertical import music_silences
+        rep = verify(path, allow_silence=music_silences(clip, self.words()))
         record_verify(self.work, rep)
         return {"file": path, "ok": rep.ok, "video_s": round(rep.video, 2), "audio_s": round(rep.audio, 2),
                 "problems": rep.problems, "warnings": warnings}

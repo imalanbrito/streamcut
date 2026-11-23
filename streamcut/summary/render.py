@@ -14,6 +14,7 @@ import json
 import os
 import shutil
 
+from ..audio import piece_audio
 from ..censor import blur_filter, pad_box, piece_windows
 from ..config import CANVAS_W, Layout
 from ..media import duration, ffmpeg, filter_script_args
@@ -33,6 +34,15 @@ def cut(plan: dict, src: str, work: str, cid: str, layout: Layout, assets: str =
     os.makedirs(d, exist_ok=True)
     LEAD = plan["LEAD"]
     blur = plan.get("blur", [])
+    music = plan.get("music", [])
+
+    def audio_args(a, b, plain_af, first=True, last=True):
+        """Plain mix, or mic + ducked game where copyrighted music plays (see streamcut/audio.py)."""
+        win = piece_windows(a, b, music)
+        if not win:
+            return ["-map", f"0:a:{layout.audio_mix_track}", "-af", plain_af]
+        return piece_audio(win, b - a, layout.audio_mix_track, layout.audio_game_track, layout.audio_mic_track,
+                           layout.music_duck_db, first, last)
     keep_box = pad_box(layout.cam_at(1920, 1080), round(layout.blur_pad * 1920 / CANVAS_W), 1920, 1080)
     for i, it in enumerate(c["items"]):
         lst = []
@@ -54,19 +64,19 @@ def cut(plan: dict, src: str, work: str, cid: str, layout: Layout, assets: str =
                 censor = blur_filter(piece_windows(a, b, blur), b - a, keep_box, layout.blur_summary)
                 vf = "scale=1920:1080:flags=lanczos," + (censor + "," if censor else "") + \
                      f"fps=60,trim=duration={b - a:.3f}"
+                af = (f"aformat=sample_fmts=s16:sample_rates=48000:channel_layouts=stereo,"
+                      f"afade=t=in:d=0.02,afade=t=out:st={max(b - a - 0.03, 0):.3f}:d=0.03")
                 ffmpeg("-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-i", src, "-map", "0:v:0",
-                       "-map", f"0:a:{layout.audio_mix_track}",
-                       "-vf", vf,
+                       *audio_args(a, b, af), "-vf", vf,
                        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "14",
-                       "-af", f"aformat=sample_fmts=s16:sample_rates=48000:channel_layouts=stereo,"
-                              f"afade=t=in:d=0.02,afade=t=out:st={max(b - a - 0.03, 0):.3f}:d=0.03",
                        "-c:a", "pcm_s16le", "-t", f"{b - a:.3f}", f)
                 lst.append(f"file '{f}'")
             if it["lead"]:
                 a0 = it["segs"][0][0]
-                ffmpeg("-ss", f"{max(a0 - LEAD, 0):.3f}", "-t", f"{LEAD:.3f}", "-i", src,
-                       "-map", f"0:a:{layout.audio_mix_track}",
-                       "-af", "aformat=sample_fmts=s16:sample_rates=48000:channel_layouts=stereo",
+                l0 = max(a0 - LEAD, 0)
+                ffmpeg("-ss", f"{l0:.3f}", "-t", f"{LEAD:.3f}", "-i", src,
+                       *audio_args(l0, l0 + LEAD, "aformat=sample_fmts=s16:sample_rates=48000:channel_layouts=stereo",
+                                   first=False, last=False),
                        "-c:a", "pcm_s16le", "-t", f"{LEAD:.3f}", os.path.join(d, f"i{i:02d}_lead.wav"))
         open(os.path.join(d, f"i{i:02d}.txt"), "w").write("\n".join(lst) + "\n")
 
@@ -158,6 +168,27 @@ def encode(plan: dict, work: str, cid: str, layout: Layout, assets: str) -> str:
     return out
 
 
+def music_silences(plan: dict, cid: str | None = None) -> list:
+    """Output-time spans where the game is turned down (plan["music"]), for one chapter or for the
+    joined video: a pause there is an intended silence."""
+    from ..censor import intersect
+    music = plan.get("music", [])
+    if not music:
+        return []
+    out, base = [], 0.0
+    for c in plan["chapters"]:
+        if cid is None or c["id"] == cid:
+            for it in c["items"]:
+                t = it.get("out_start", 0.0)
+                for a, b in it["segs"]:
+                    if it["kind"] == "vod":
+                        out += [[round(base + t + s - a, 3), round(base + t + e - a, 3)] for s, e in intersect(a, b, music)]
+                    t += b - a
+        if cid is None:
+            base += c["dur"]
+    return out
+
+
 def join(plan: dict, work: str, out: str) -> str:
     lst = os.path.join(work, "chapters.txt")
     lines = []
@@ -179,16 +210,16 @@ def render(plan_path: str, src: str, work: str, out: str, layout: Layout, assets
             continue
         cut(plan, src, work, c["id"], layout, assets)
         path = encode(plan, work, c["id"], layout, assets)
-        rendered.append(path)
+        rendered.append((path, music_silences(plan, c["id"])))
         print(f"chapter {c['id']}: video {duration(path, 'v:0'):.2f}s / audio {duration(path, 'a:0'):.2f}s "
               f"(planned {c['dur']:.2f}s)")
     targets = rendered
     if not chapters:
         join(plan, work, out)
         print("done:", out)
-        targets = [out]
+        targets = [(out, music_silences(plan))]
     if check:
-        reps = [verify(p) for p in targets]
+        reps = [verify(p, allow_silence=allow) for p, allow in targets]
         for r in reps:
             print(r.summary(), flush=True)
         bad = [r for r in reps if not r.ok]

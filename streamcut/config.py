@@ -22,6 +22,8 @@ class Layout:
     cam_crop_w: int = 1200                    # width of the crop used for camera-only scenes
     audio_mix_track: int = 0                  # OBS track with the full mix
     audio_mic_track: int = 3                  # OBS track with only the microphone
+    audio_game_track: int = 1                 # OBS track with only the game (mix = game + mic)
+    music_duck_db: float = -30.0              # game level inside music_ranges (copyrighted music)
     font: str = "Poppins"
     blur_pad: int = 12                        # px (canvas) kept sharp around the facecam when censoring
     blur_clip: str = "40:4"                   # boxblur strength on the 2560x1440 canvas (vertical clips)
