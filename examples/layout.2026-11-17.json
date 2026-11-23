@@ -3,6 +3,7 @@
  "game_full": [810, 1440, 875, 0],
  "game_split": [1432, 1440, 564, 0],
  "zoom_y": 0.85,
+ "cam_popup": [26, 300, 600],
  "cam_crop_w": 1200,
  "audio_mix_track": 0,
  "audio_mic_track": 3,

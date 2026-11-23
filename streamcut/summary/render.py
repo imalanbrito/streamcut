@@ -117,8 +117,10 @@ def encode(plan: dict, work: str, cid: str, layout: Layout, assets: str) -> str:
         cw, ch, cx, cy = layout.cam_at(1920, 1080)
         expr = "+".join(f"between(t,{a},{b})" for a, b in cams)
         fc.append(f"[{vcur}]split[cb][cc]")
-        fc.append(f"[cc]crop={cw}:{ch}:{cx}:{cy},scale=600:464:flags=lanczos,pad=616:480:8:8:white[camp]")
-        fc.append(f"[cb][camp]overlay=26:570:enable='{expr}'[vcam]")
+        px, py, pw = layout.cam_popup
+        ph = round(pw * ch / cw / 2) * 2
+        fc.append(f"[cc]crop={cw}:{ch}:{cx}:{cy},scale={pw}:{ph}:flags=lanczos,pad={pw + 16}:{ph + 16}:8:8:white[camp]")
+        fc.append(f"[cb][camp]overlay={px}:{py}:enable='{expr}'[vcam]")
         vcur = "vcam"
     post = [f"trim=duration={dur:.3f}", "setpts=PTS-STARTPTS", f"ass={os.path.join(d, 'subs.ass')}"]
     if c["dip_in"]:
