@@ -45,9 +45,8 @@ apuntando a otro ffmpeg (abre una terminal nueva o revisa `~/.zshrc`).
 
 `transcribe` descarga `small` de Hugging Face la primera vez. Para usar un modelo local, pasa
 `--model` con una carpeta que tenga **juntos** `model.bin`, `config.json`, `tokenizer.json` y
-`vocabulary.txt` (si falta `tokenizer.json`, faster-whisper intenta bajarlo de internet). En
-`~/Desktop/Streams/_herramientas/modelo whisper/` el tokenizer y el vocabulario están un nivel arriba
-de `modelo/`: cópialos dentro de `modelo/` y usa esa carpeta.
+`vocabulary.txt` (si falta `tokenizer.json`, faster-whisper intenta bajarlo de internet). Si el
+tokenizer y el vocabulario quedaron en otra carpeta, cópialos junto a `model.bin`.
 
 Con `small` en int8 (CPU, M-series) un VOD de 2 h 45 min tarda ~10 min, en bloques de 15 min.
 
@@ -59,7 +58,7 @@ escribe `$OUT/_trabajo/clips.json` (formato en `docs/ARCHITECTURE.md`).
 ```bash
 S=~/Desktop/Streams
 SRC="$S/VODs/2026-11-22 14-55-53.mp4"
-OUT="$S/Clips/2026-11-22 GTA VI dia 6 (1000 seguidores)"
+OUT="$S/Clips/2026-11-22 Juego dia 1"
 L=examples/layout.2026-11-17.json
 
 streamcut --layout $L transcribe "$SRC" --work "$OUT/_trabajo"
