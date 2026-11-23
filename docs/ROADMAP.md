@@ -6,6 +6,14 @@ the boss", "drop this clip") and an AI agent edits the stream using this engine.
 ## 1. Engine (this repo, v0.1) ✅
 Transcription, candidate moments, vertical clips, summary plan/render, FCPXML export.
 
+## 1.5 First working version (v0.2) — in progress
+The package has never run end to end on a real VOD; production clips were made with `legacy/`.
+* Fix `tighten` merge for non-chronological segments (`0 <= a - prev_end < 0.15`) + test
+* Port `blur_ranges` (clips) and `BLUR` (summary)
+* Final file names `NN - Title.mp4`, `Compilados/`; title never burned into the video by default
+* Compilations from the CLI; `verify` command (A/V durations, silences, full decode)
+* End-to-end run on a real VOD, compared with the legacy output; install docs tested on macOS
+
 ## 2. MCP server
 Expose the engine as tools so any MCP client (Claude Desktop, Claude Code, other agents) can drive it:
 * `transcribe(src)`, `candidates(top)`, `search_transcript(query)`

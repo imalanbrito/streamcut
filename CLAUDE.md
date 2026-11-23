@@ -7,7 +7,8 @@ Guía para Claude (Claude Code / VS Code) al trabajar en este repo. Léela compl
 Motor open-source que convierte VODs largos de stream (OBS) en:
 
 1. **Clips verticales** 1080×1920 para TikTok / Reels / Shorts, con subtítulos palabra por palabra,
-   cortes dinámicos entre la facecam y el juego, título gancho y censura opcional.
+   cortes dinámicos entre la facecam y el juego y censura opcional. **Sin título dentro del video**:
+   el título va en el nombre del archivo (ver "Salida" abajo).
 2. **Compilados** verticales (varios momentos de un mismo tema, en orden cronológico).
 3. **Resumen horizontal** 1920×1080 estilo *supercut*: subtítulos, pop-ups de cámara, zooms, stickers,
    efectos de sonido, transiciones con J-cuts, un meme recurrente.
@@ -17,13 +18,43 @@ Motor open-source que convierte VODs largos de stream (OBS) en:
 donde el usuario da instrucciones y un agente edita → **skill** con el criterio editorial.
 Hoy el modo es *streamer*; después vendrán vlog, podcast y tutorial (ver `docs/ROADMAP.md` §6).
 
-## Estado actual (léelo)
+## Estado actual (léelo) — actualizado 2026-11-22
 
 - `streamcut/` es la **v0.1**: transcripción, candidatos, clips verticales, resumen y FCPXML básicos.
-- `legacy/` tiene los **scripts que se usaron en producción** después de la v0.1 y que tienen más
-  funciones. **No se importan**: son la referencia para portar funciones al paquete (ver
-  `legacy/README.md`). Cuando portes algo, conserva el comportamiento y agrega tests.
-- La tarea principal ahora es **portar `legacy/` → `streamcut/`**, limpiando, configurando y probando.
+  **Ojo: el paquete nunca se ha corrido de punta a punta sobre un VOD real.** Los clips de los streams
+  2026-11-08 a 2026-11-22 (días 1–6 de GTA VI) se hicieron con los scripts de `legacy/`.
+- `legacy/` tiene los **scripts que se usaron en producción** y que tienen más funciones. **No se
+  importan**: son la referencia para portar funciones al paquete (ver `legacy/README.md`). Cuando portes
+  algo, conserva el comportamiento y agrega tests.
+- La tarea principal es la **v0.2 = primera versión funcional** (checklist abajo): que el autor pueda
+  procesar un stream nuevo en su Mac solo con el CLI, sin scripts sueltos.
+
+## v0.2 — primera versión funcional (checklist, en este orden)
+
+1. [ ] **Bug de `tighten` (`streamcut/timeline.py`)**: la fusión final usa `a - merged[-1][1] < 0.15`,
+   que también es verdadero cuando `a` es *anterior* al final del segmento previo (segmentos no
+   cronológicos, p. ej. un compilado o un clip que vuelve atrás). Resultado real: un clip de 60 s salió de
+   4.5 s. Arreglo ya probado en producción: fusionar solo si `0 <= a - prev_end < 0.15`. Agregar test con
+   segmentos no cronológicos (`legacy/vertical_clip_mc8.py` ya lo tiene corregido).
+2. [ ] **Censura `blur_ranges`** en clips (portar de `legacy/vertical_clip_mc8.py`: desenfoca el juego,
+   conserva la caja de la cámara, en esos tramos `G` → `S`) y `BLUR` en el resumen
+   (`legacy/summary_render_v4.py`). Rangos en tiempo del VOD. Tests de la lógica de intersección.
+3. [ ] **Salida con nombres finales**: cada clip se escribe como `NN - Título.mp4` (NN = orden con dos
+   dígitos; `:` → ` - `; quitar `/ \ ? * " < > |`). Compilados en `Compilados/Compilado N - Título.mp4`.
+   El campo `title` del clips JSON da el nombre; `id` queda solo como clave interna.
+4. [ ] **Compilados en el CLI**: un clip con `"kind": "compilado"` y muchos `segs` en orden cronológico
+   (validar el orden y avisar si no lo está). Respaldo: concatenar clips ya hechos (`concat_clips.py`).
+5. [ ] **Comando `verify`** (regla 9 abajo): duraciones v/a, `silencedetect`, decodificación completa
+   (`ffmpeg -v error -f null -`). Que `clips` lo corra al final de cada render y falle en voz alta.
+6. [ ] **Prueba de punta a punta** con el VOD del día 6 (`2026-11-22 14-55-53`, carpeta
+   `~/Desktop/Streams/Clips/2026-11-22 GTA VI dia 6 (1000 seguidores)` tiene lo que se entregó con
+   legacy). Comparar duración, cortes y subtítulos de 2–3 clips. Diferencias = bugs del port.
+7. [ ] **Instalación en la Mac del autor** documentada y probada (venv, ffmpeg con libass, Poppins).
+   En su Mac no hay límite de tiempo por comando: no hace falta partir clips largos en partes
+   (eso era una limitación del entorno remoto donde se hicieron los legacy).
+
+Fuera de la v0.2: elegir momentos/títulos automáticamente con un LLM (por ahora `candidates` + criterio
+humano o de Claude escribiendo el clips JSON), MCP, GUI.
 
 ## Comandos
 
@@ -81,7 +112,8 @@ Requisitos de sistema: **ffmpeg con libass y libx264**, fuente **Poppins** insta
 
 ## Funciones a portar desde `legacy/` (prioridad)
 
-1. **Título gancho** (`hook`): texto arriba los primeros 3.2 s, estilo `Hook` (Poppins Bold 86, caja oscura).
+1. **Título gancho** (`hook`): **apagado por defecto** (el autor no quiere títulos dentro del clip desde
+   2026-11-21). Si se porta, que sea opcional (`"hook": true`); el título siempre va en el nombre del archivo.
 2. **Censura** (`blur_ranges`): desenfoque del juego conservando la caja de la cámara; en esos tramos el
    layout `G` se convierte en `S` para que siempre se vea la cara. También en el resumen (`BLUR`).
 3. **Diálogos del juego** (`game_subs`: `[ini, fin, "LUCÍA", texto]`) como segunda pista de subtítulos con
@@ -107,6 +139,14 @@ Clip con mejor resultado: *"En búsqueda del taconcito en GTA VI"* — 78K vista
 - **Siempre**: orden cronológico, censurar desnudos, no mostrar nombres completos de gente del chat,
   evitar tramos con música con derechos (YouTube, radio del juego) en lo posible.
 
+## Salida (preferencias del autor)
+
+- Carpeta por stream: `~/Desktop/Streams/Clips/AAAA-MM-DD <juego> dia N (<tema>)/`.
+- Clips `NN - Título.mp4`, compilados en `Compilados/`, resumen
+  `Resumen del stream AAAA-MM-DD - estilo supercut.mp4`, FCPXML en `Final Cut/` con su carpeta de media,
+  temporales en `_trabajo/`.
+- Títulos en español, tipo gancho de TikTok; nada de título quemado en el video.
+
 ## Convenciones
 
 - Python ≥ 3.10, funciones pequeñas y puras para lo que es matemática de tiempos (fácil de testear).
@@ -118,7 +158,7 @@ Clip con mejor resultado: *"En búsqueda del taconcito en GTA VI"* — 78K vista
 
 ## Siguientes pasos sugeridos
 
-1. Portar 1–6 de la lista anterior a `streamcut/vertical.py` + `config.py` con tests.
+1. Terminar la checklist de la v0.2 (arriba). Después, portar el resto de la lista anterior con tests.
 2. Perfiles de layout (`profiles/*.json`) y detección asistida de la caja de facecam.
 3. `streamcut/mcp_server.py`: herramientas `transcribe`, `search_transcript`, `get_frame`, `add_clip`,
    `render_clip`, `plan_summary`, `render_chapter`, `export_fcpxml`, `preview`.
