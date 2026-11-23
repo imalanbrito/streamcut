@@ -18,6 +18,10 @@ from . import project as P
 
 INSTRUCTIONS = """streamcut turns a long stream recording (VOD) into vertical clips for TikTok/Reels/Shorts.
 
+Project folder (one per stream): ~/Desktop/Streams/Clips/AAAA-MM-DD <juego> dia N (<tema>)/, never the
+VOD file name. Before creating one, ask the user for the game, the day number and the theme of the stream
+(suggest the next day number from the existing folders).
+
 Workflow: open_project -> transcribe (job, ~10 min for 3 h) -> candidates / search_transcript /
 read_transcript to find moments -> get_frame / preview_range to look -> add_clip -> render_clip (job)
 -> job_status until done -> fix and re-render if verification fails.
@@ -70,7 +74,8 @@ def _status(p: P.Project) -> dict:
 @tool
 def open_project(out_dir: str, src: str | None = None, layout: str | None = None) -> dict:
     """Open (or create) the project of one stream. `out_dir` is the stream's output folder (clips are
-    written there, working files in out_dir/_trabajo). For a new project pass `src`, the VOD path, and
+    written there, working files in out_dir/_trabajo), named "AAAA-MM-DD <juego> dia N (<tema>)" — ask
+    the user for the game, day and theme before creating a new one. For a new project pass `src`, the VOD path, and
     optionally `layout`, the OBS scene profile JSON (facecam box, audio tracks)."""
     _state["project"] = P.Project.open(out_dir, src, layout)
     return _status(_state["project"])

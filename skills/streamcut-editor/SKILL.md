@@ -26,12 +26,28 @@ use the CLI with the same files (see `docs/ARCHITECTURE.md` for `clips.json`).
 | Write clips | `add_clip`, `update_clip`, `remove_clip`, `list_clips`, `get_clip` | edit `clips.json` |
 | Render + verify (background) | `render_clip(id)` → `job_status(id)` | `streamcut clips` |
 
-Times are VOD seconds or `"h:mm:ss"`. A project folder is one stream:
-`~/Desktop/Streams/Clips/AAAA-MM-DD <juego> dia N (<tema>)/` (ask the user if unsure).
+Times are VOD seconds or `"h:mm:ss"`.
+
+## Project folder (one per stream)
+
+Always `~/Desktop/Streams/Clips/AAAA-MM-DD <juego> dia N (<tema>)/`, e.g.
+`2026-11-22 GTA VI dia 6 (1000 seguidores)`. **Never name it after the VOD file.**
+
+Before creating a new project, **ask the user** — in one short message — for whatever you can't take
+from what they already said:
+- the game and the day number of the series (look at the existing folders in
+  `~/Desktop/Streams/Clips/` to suggest the next number: "¿GTA VI día 7?");
+- the theme of the stream (`<tema>`): the milestone or running joke that defines it ("1000 seguidores",
+  "el tacón"). If they don't know yet, propose one after transcribing and rename then — before any clip
+  is rendered.
+
+The date is the VOD's date (its file name starts with it). If a project for that VOD already exists,
+open it instead of creating another.
 
 ## Workflow
 
-1. **Open and transcribe.** If `project_status` shows no transcript, start `transcribe` and poll.
+1. **Open and transcribe.** Agree on the project folder first (above). If `project_status` shows no
+   transcript, start `transcribe` and poll.
 2. **Map the stream before choosing.** Read `candidates` (top 25–40), then search for the threads
    that repeat through the stream (a running joke, a goal, a viewer's request, a milestone like
    follower counts). Recurring threads make the best clips: their setup and payoff are far apart in
