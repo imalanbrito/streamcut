@@ -22,6 +22,9 @@ Project folder (one per stream): ~/Desktop/Streams/Clips/AAAA-MM-DD <juego> dia 
 VOD file name. Before creating one, ask the user for the game, the day number and the theme of the stream
 (suggest the next day number from the existing folders).
 
+A new OBS scene (or a streamer without a profile): detect_layout on one recording first, check the
+preview with the user, then pass the profile name as `layout` to open_project.
+
 Workflow: open_project -> transcribe (job, ~10 min for 3 h) -> candidates / search_transcript /
 read_transcript to find moments -> get_frame / preview_range to look -> add_clip -> render_clip (job)
 -> job_status until done -> fix and re-render if verification fails.
@@ -93,6 +96,23 @@ def job_status(job_id: str | None = None) -> dict | list:
     """State of a background job (running / done / failed, elapsed seconds, result or error).
     Without job_id: all jobs of this session."""
     return _jobs.status(job_id) if job_id else _jobs.all()
+
+
+@tool
+def detect_layout(src: str, name: str, candidate: int = 1, cam: list[int] | None = None) -> list:
+    """Detect the OBS scene of a recording — where the facecam is and which audio track is the mix, the
+    game and the mic alone — and save it as a profile `name` (use it as `layout` in open_project).
+    Returns the result and a preview image: the facecam box (yellow) and game crops (violet) on the
+    stream, plus the vertical split / punch-in / full-game views. Check that the split view shows the
+    whole face with no overlay border or game; if not, call again with candidate=2, 3 or with
+    cam=[w, h, x, y] on the 2560x1440 canvas. Takes ~30 s. Use it once per OBS scene, not per stream."""
+    from .profile import detect
+    src = os.path.abspath(os.path.expanduser(src))
+    if not os.path.exists(src):
+        raise FileNotFoundError(src)
+    r = detect(src, name, candidate, tuple(cam) if cam else None)
+    info = {k: r[k] for k in ("profile", "cam", "candidates", "tracks")}
+    return [info, Image(path=r["preview"])]
 
 
 # ------------------------------------------------------------------------------- transcript

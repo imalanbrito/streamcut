@@ -28,6 +28,14 @@ use the CLI with the same files (see `docs/ARCHITECTURE.md` for `clips.json`).
 
 Times are VOD seconds or `"h:mm:ss"`.
 
+## OBS profile (once per OBS scene)
+
+`open_project` needs `layout`: the profile of the OBS scene (where the facecam is, which audio track
+is the mic). If the user has none, or changed their scene, run `detect_layout(src, name)` on one
+recording, show them the preview and check it yourself: in the split view (2nd panel) the whole face
+must be visible with no overlay border and no game. If not, try `candidate=2`/`3` or pass `cam`.
+Name profiles after the scene (e.g. "escena-2026-11-17") and reuse them for every stream with that scene.
+
 ## Project folder (one per stream)
 
 Always `~/Desktop/Streams/Clips/AAAA-MM-DD <juego> dia N (<tema>)/`, e.g.

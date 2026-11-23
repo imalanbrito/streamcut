@@ -293,7 +293,8 @@ class Project:
                 raise FileNotFoundError(src)
             meta["src"] = src
         if layout:
-            meta["layout"] = os.path.abspath(os.path.expanduser(layout))
+            from .config import resolve_layout
+            meta["layout"] = os.path.abspath(os.path.expanduser(resolve_layout(layout)))
         if not meta.get("src"):
             raise ValueError("new project: pass the VOD path (src)")
         json.dump(meta, open(p.meta_path, "w"), ensure_ascii=False, indent=1)

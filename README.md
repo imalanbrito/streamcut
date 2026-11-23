@@ -78,7 +78,20 @@ streamcut --layout $L summary fcpxml work/plan.json --spec summary.json --words 
 and inserts (memes, intros). **No media is included in this repository** — bring your own and
 mind the copyright of anything you publish.
 
-## The layout file
+## The layout file (OBS profile)
+
+Let streamcut find it from one recording of your OBS scene:
+
+```bash
+streamcut profile "recordings/2026-11-22 14-55-53.mp4" --name my-scene
+# -> ~/.streamcut/profiles/my-scene.json + my-scene.jpg (check the preview), then:
+streamcut --layout my-scene clips clips.json --out output/clips
+```
+
+It finds the facecam box (overlay edges that stay put while the game moves; the overlay's own frame
+is trimmed) and which audio track is the mix, the game and the mic alone (the mix is the sum of the
+other two). If the box is wrong, try `--candidate 2` or give it with `--cam w,h,x,y`.
+
 
 All boxes are `(w, h, x, y)` on a **2560×1440 canvas**; recordings of any resolution are scaled
 to it first, so one layout works for 1080p and 1440p versions of the same OBS scene.

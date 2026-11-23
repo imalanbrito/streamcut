@@ -182,7 +182,9 @@ Clip con mejor resultado: *"En búsqueda del taconcito en GTA VI"* — 78K vista
 ## Siguientes pasos sugeridos
 
 1. Terminar la checklist de la v0.2 (arriba). Después, portar el resto de la lista anterior con tests.
-2. Perfiles de layout (`profiles/*.json`) y detección asistida de la caja de facecam.
+2. ✅ Perfiles asistidos: `streamcut profile <VOD> --name X` / MCP `detect_layout` (caja de facecam + pistas de
+   audio, vista previa) → `~/.streamcut/profiles/X.json`, usable como `--layout X`. Perfil del autor:
+   `escena-2026-11-17`. Siguiente: posición de la cara dentro de la caja (`zoom_y`) y recortes del juego.
 3. `streamcut/mcp_server.py`: ya existe (ver `docs/MCP.md`); faltan `plan_summary`, `render_chapter`,
    `export_fcpxml` y un `preview` en video.
 4. `skills/streamcut-editor/SKILL.md`: ya existe; mantenerla al día cuando cambien herramientas o el criterio.

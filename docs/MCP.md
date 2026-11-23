@@ -42,6 +42,7 @@ claude mcp add streamcut --env PATH="/opt/homebrew/opt/ffmpeg-full/bin:/opt/home
 
 | Tool | What it does |
 |---|---|
+| `detect_layout(src, name, candidate?, cam?)` | Once per OBS scene: detect the facecam box and the audio tracks, save profile `name`, return a preview image to check. |
 | `open_project(out_dir, src?, layout?)` | Open or create the project of one stream. `out_dir` is the stream's output folder; working files go to `out_dir/_trabajo`. |
 | `project_status()` | VOD, transcript, clips (estimated duration, rendered or not), running jobs. |
 | `transcribe(model?, language?, force?)` | Background job: mic track → `words.json` (~10 min for 3 h). Resumes an interrupted run; skips a complete one unless `force`. |

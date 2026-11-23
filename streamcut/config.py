@@ -7,9 +7,22 @@ the same OBS scene. Boxes use ffmpeg crop order: (w, h, x, y).
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field, asdict
 
 CANVAS_W, CANVAS_H = 2560, 1440
+PROFILES_DIR = os.path.expanduser("~/.streamcut/profiles")     # `streamcut profile` saves here
+
+
+def resolve_layout(path_or_name: str | None) -> str | None:
+    """A layout JSON path, or the name of a saved profile ("gta6" -> ~/.streamcut/profiles/gta6.json)."""
+    if not path_or_name or os.path.exists(path_or_name):
+        return path_or_name
+    if os.sep not in path_or_name and not path_or_name.endswith(".json"):
+        cand = os.path.join(PROFILES_DIR, path_or_name + ".json")
+        if os.path.exists(cand):
+            return cand
+    return path_or_name
 
 
 @dataclass
@@ -34,7 +47,7 @@ class Layout:
     def load(cls, path: str | None) -> "Layout":
         if not path:
             return cls()
-        data = json.load(open(path))
+        data = json.load(open(resolve_layout(path)))
         known = {k: (tuple(v) if isinstance(v, list) else v) for k, v in data.items() if k in cls.__annotations__}
         extra = {k: v for k, v in data.items() if k not in cls.__annotations__}
         return cls(**known, extra=extra)

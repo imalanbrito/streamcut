@@ -10,7 +10,7 @@ from .config import Layout
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="streamcut", description="Turn stream recordings into clips and summaries.")
-    p.add_argument("--layout", help="layout JSON (facecam/game boxes, audio tracks). Default: examples layout")
+    p.add_argument("--layout", help="OBS profile: a layout JSON path or a saved profile name (see `streamcut profile`)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     t = sub.add_parser("transcribe", help="transcribe the mic track (faster-whisper, word timestamps)")
@@ -45,6 +45,12 @@ def main(argv=None):
     j.add_argument("files", nargs="+")
 
     sub.add_parser("doctor", help="check ffmpeg (libass, libx264), ffprobe and the subtitle font")
+    pr = sub.add_parser("profile", help="detect the OBS scene (facecam box, audio tracks) of a recording and "
+                                        "save it as a profile, with a preview image to check")
+    pr.add_argument("src", help="a recording made with that OBS scene")
+    pr.add_argument("--name", required=True, help="profile name (saved to ~/.streamcut/profiles/<name>.json) or a .json path")
+    pr.add_argument("--candidate", type=int, default=1, help="use the Nth detected box instead of the best one")
+    pr.add_argument("--cam", help="facecam box w,h,x,y on the 2560x1440 canvas (overrides the detection)")
     sub.add_parser("mcp", help="run the MCP server on stdio so an AI agent can edit (needs the [mcp] extra)")
     u = sub.add_parser("ui", help="local web page to follow each stream: clips, renders, jobs, timeline")
     u.add_argument("root", nargs="?", default=".", help="folder with the stream folders (or one stream folder)")
@@ -134,6 +140,18 @@ def main(argv=None):
     elif a.cmd == "mcp":
         from .mcp_server import main as serve
         serve()
+    elif a.cmd == "profile":
+        from .profile import detect
+        cam = tuple(int(v) for v in a.cam.split(",")) if a.cam else None
+        r = detect(a.src, a.name, a.candidate, cam, layout if a.layout else None)
+        print(f"facecam (w, h, x, y on 2560x1440): {tuple(r['cam'])}")
+        for c in r["candidates"]:
+            print(f"  candidate {c['n']}: {tuple(c['cam'])}  score {c['score']}")
+        t = r["tracks"]
+        print(f"audio: mix = track {t['mix']}, game = track {t['game']}, mic = track {t['mic']}, empty = {t['empty']}")
+        for note in t["notes"]:
+            print("  " + note)
+        print(f"profile: {r['profile']}\npreview: {r['preview']}  <- check it before using the profile")
     elif a.cmd == "doctor":
         from .doctor import main as doctor
         raise SystemExit(doctor(layout.font))
