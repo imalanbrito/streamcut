@@ -45,6 +45,10 @@ def main(argv=None):
 
     sub.add_parser("doctor", help="check ffmpeg (libass, libx264), ffprobe and the subtitle font")
     sub.add_parser("mcp", help="run the MCP server on stdio so an AI agent can edit (needs the [mcp] extra)")
+    u = sub.add_parser("ui", help="local web page to follow each stream: clips, renders, jobs, timeline")
+    u.add_argument("root", nargs="?", default=".", help="folder with the stream folders (or one stream folder)")
+    u.add_argument("--port", type=int, default=8765)
+    u.add_argument("--no-open", action="store_true", help="don't open the browser")
 
     s = sub.add_parser("summary", help="horizontal summary: plan / render / fcpxml")
     ss = s.add_subparsers(dest="step", required=True)
@@ -105,9 +109,15 @@ def main(argv=None):
         render_all(a.clips_json, a.out, layout, a.only, check=not a.no_verify)
     elif a.cmd == "verify":
         from .verify import verify
+        from .verify import record
         reps = [verify(f, check_silence=not a.no_silence) for f in a.files]
         for r in reps:
             print(r.summary())
+            d = os.path.dirname(os.path.abspath(r.path))
+            for work in (os.path.join(d, "_trabajo"), os.path.join(os.path.dirname(d), "_trabajo")):
+                if os.path.isdir(work):                  # file inside a stream folder: remember the result
+                    record(work, r)
+                    break
         if any(not r.ok for r in reps):
             raise SystemExit(f"verification FAILED for {sum(not r.ok for r in reps)} file(s)")
     elif a.cmd == "concat":
@@ -117,6 +127,9 @@ def main(argv=None):
         print(r.summary())
         if not r.ok:
             raise SystemExit("verification FAILED")
+    elif a.cmd == "ui":
+        from .webui.server import serve
+        serve(a.root, a.port, not a.no_open)
     elif a.cmd == "mcp":
         from .mcp_server import main as serve
         serve()

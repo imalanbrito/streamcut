@@ -97,7 +97,7 @@ def transcribe(model: str = "small", language: str = "es") -> dict:
     """Start transcribing the microphone track (background job, ~10 min for a 3 h VOD on a Mac).
     `model` is a faster-whisper size or a local model folder. Progress: job_status."""
     p = _project()
-    jid = _jobs.start("transcribe", p.transcribe, model, language)
+    jid = _jobs.start("transcribe", p.transcribe, model, language, log_dir=p.work, label="Transcripción")
     return {"job_id": jid, "progress_file": os.path.join(p.work, "progress.txt")}
 
 
@@ -212,7 +212,8 @@ def render_clip(clip_id: str) -> dict:
     p = _project()
     P.find_clip(p.clips(), clip_id)
     p.words()
-    return {"job_id": _jobs.start(f"render_{clip_id}", p.render, clip_id)}
+    title = P.find_clip(p.clips(), clip_id).get("title") or clip_id
+    return {"job_id": _jobs.start(f"render_{clip_id}", p.render, clip_id, log_dir=p.work, label=f"Render: {title}")}
 
 
 def main() -> None:

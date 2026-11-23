@@ -165,17 +165,22 @@ def remove_clip(cfg: dict, clip_id: str) -> dict:
 # ------------------------------------------------------------------------------- background jobs
 
 class Jobs:
-    """Long operations (transcribe, render) run in a thread; the agent polls `status(id)`."""
+    """Long operations (transcribe, render) run in a thread; the agent polls `status(id)`.
+
+    With `log_dir`, the job is also written to `<log_dir>/jobs.json` at start and end, so other
+    processes (the web UI) can show it."""
 
     def __init__(self):
         self._jobs: dict = {}
         self._lock = threading.Lock()
 
-    def start(self, kind: str, fn, *args, **kwargs) -> str:
+    def start(self, kind: str, fn, *args, log_dir: str | None = None, label: str | None = None, **kwargs) -> str:
         jid = f"{kind}-{uuid.uuid4().hex[:6]}"
-        job = {"id": jid, "kind": kind, "state": "running", "started": time.time(), "result": None, "error": None}
+        job = {"id": jid, "kind": kind, "label": label or kind, "state": "running", "started": time.time(),
+               "result": None, "error": None, "pid": os.getpid(), "log_dir": log_dir}
         with self._lock:
             self._jobs[jid] = job
+        self._log(job)
 
         def run():
             try:
@@ -186,9 +191,17 @@ class Jobs:
                 job["trace"] = traceback.format_exc(limit=5)
                 job["state"] = "failed"
             job["elapsed"] = round(time.time() - job["started"], 1)
+            job["finished"] = time.time()
+            self._log(job)
 
         threading.Thread(target=run, daemon=True).start()
         return jid
+
+    def _log(self, job: dict) -> None:
+        if not job.get("log_dir"):
+            return
+        with self._lock:
+            write_job(job["log_dir"], {k: v for k, v in job.items() if k not in ("log_dir", "trace")})
 
     def status(self, jid: str) -> dict:
         if jid not in self._jobs:
@@ -196,11 +209,66 @@ class Jobs:
         j = dict(self._jobs[jid])
         if j["state"] == "running":
             j["elapsed"] = round(time.time() - j["started"], 1)
-        j.pop("started", None)
+        for k in ("started", "finished", "pid", "log_dir"):
+            j.pop(k, None)
         return j
 
     def all(self) -> list:
         return [self.status(j) for j in self._jobs]
+
+
+JOBS_FILE = "jobs.json"
+
+
+def write_job(work: str, job: dict, keep: int = 50) -> None:
+    """Insert or replace `job` (by id) in <work>/jobs.json, keeping the latest `keep` jobs."""
+    path = os.path.join(work, JOBS_FILE)
+    try:
+        jobs = json.load(open(path))
+    except (OSError, ValueError):
+        jobs = []
+    jobs = [j for j in jobs if j.get("id") != job["id"]] + [job]
+    tmp = path + ".tmp"
+    json.dump(jobs[-keep:], open(tmp, "w"), ensure_ascii=False, indent=1, default=str)
+    os.replace(tmp, path)
+
+
+def pid_alive(pid) -> bool:
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except (OSError, TypeError, ValueError):
+        return False
+
+
+def read_jobs(work: str) -> list:
+    """Jobs logged in <work>/jobs.json, newest first; a "running" job whose process is gone is
+    reported as "interrupted"."""
+    try:
+        jobs = json.load(open(os.path.join(work, JOBS_FILE)))
+    except (OSError, ValueError):
+        return []
+    now = time.time()
+    for j in jobs:
+        if j.get("state") == "running":
+            if not pid_alive(j.get("pid")):
+                j["state"] = "interrupted"
+            else:
+                j["elapsed"] = round(now - j.get("started", now), 1)
+    return sorted(jobs, key=lambda j: j.get("started", 0), reverse=True)
+
+
+def transcribe_progress(work: str) -> dict | None:
+    """{"done": s, "total": s, "fraction": 0-1} from progress.txt written by transcribe."""
+    try:
+        line = open(os.path.join(work, "progress.txt")).readline()
+    except OSError:
+        return None
+    m = re.match(r"(\d+)/(\d+) s", line)
+    if not m:
+        return None
+    done, total = int(m.group(1)), int(m.group(2))
+    return {"done": done, "total": total, "fraction": round(done / total, 3) if total else 0}
 
 
 # ------------------------------------------------------------------------------- project
@@ -211,8 +279,6 @@ class Project:
         self.work = os.path.join(self.out, "_trabajo")
         self.meta_path = os.path.join(self.work, "project.json")
         self.clips_path = os.path.join(self.work, "clips.json")
-        self._words = None
-        self._words_mtime = None
 
     # ---- setup
     @classmethod
@@ -261,13 +327,17 @@ class Project:
         return meta["duration"]
 
     # ---- transcript
+    _words_cache: dict = {}          # words.json path -> (mtime, words), shared by all instances
+
     def words(self) -> list:
         if not os.path.exists(self.words_path):
             raise FileNotFoundError("no transcript yet: run transcribe first")
         m = os.path.getmtime(self.words_path)
-        if self._words is None or m != self._words_mtime:
-            self._words, self._words_mtime = json.load(open(self.words_path)), m
-        return self._words
+        hit = Project._words_cache.get(self.words_path)
+        if hit is None or hit[0] != m:
+            hit = (m, json.load(open(self.words_path)))
+            Project._words_cache[self.words_path] = hit
+        return hit[1]
 
     # ---- clips
     def clips(self) -> dict:
@@ -327,7 +397,7 @@ class Project:
 
     def render(self, clip_id: str) -> dict:
         from .vertical import is_compilation, output_names, render_clip, chronology_problems
-        from .verify import verify
+        from .verify import record as record_verify, verify
         cfg = self.clips()
         names = dict(zip([c["id"] for c in cfg["clips"]], output_names(cfg["clips"])))
         clip = find_clip(cfg, clip_id)
@@ -339,5 +409,6 @@ class Project:
         path = render_clip(self.src, clip, self.words(), self.mic_wav, os.path.join(self.out, names[clip_id]),
                            self.layout, faces, self.work)
         rep = verify(path)
+        record_verify(self.work, rep)
         return {"file": path, "ok": rep.ok, "video_s": round(rep.video, 2), "audio_s": round(rep.audio, 2),
                 "problems": rep.problems, "warnings": warnings}

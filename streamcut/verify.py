@@ -116,3 +116,23 @@ def verify(path: str, check_silence: bool = True) -> Report:
 
 def _is_error(line: str) -> bool:
     return any(tag in line for tag in ("[error]", "[fatal]", "[panic]"))
+
+
+VERIFY_FILE = "verify.json"
+
+
+def record(work: str, rep: Report) -> None:
+    """Remember the last verification of each file in <work>/verify.json (read by the web UI)."""
+    import json
+    import os
+    import time
+    path = os.path.join(work, VERIFY_FILE)
+    try:
+        data = json.load(open(path))
+    except (OSError, ValueError):
+        data = {}
+    data[os.path.abspath(rep.path)] = {"ok": rep.ok, "video": round(rep.video, 3), "audio": round(rep.audio, 3),
+                                       "problems": rep.problems, "checked": time.time()}
+    tmp = path + ".tmp"
+    json.dump(data, open(tmp, "w"), ensure_ascii=False, indent=1)
+    os.replace(tmp, path)

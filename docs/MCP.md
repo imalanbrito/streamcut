@@ -68,6 +68,14 @@ The agent calls `open_project`, `transcribe`, polls `job_status`, reads `candida
 `search_transcript`, checks moments with `preview_range`, writes clips with `add_clip` and renders
 them with `render_clip`.
 
+## Watching what the agent does
+
+Run `streamcut ui ~/Desktop/Streams/Clips` in a terminal and keep the page open next to Claude
+Desktop. It lists every stream folder with a project, and for the selected one shows the clips (with
+a player and the verification result), running jobs (transcription progress, renders), a timeline of
+the VOD with each clip's segments and the loud reactions, and the transcript of any segment you click.
+It refreshes every 2.5 s and only reads files, so it works the same with the CLI.
+
 ## Editorial skill
 
 `skills/streamcut-editor/SKILL.md` teaches the agent how to edit with these tools: the workflow

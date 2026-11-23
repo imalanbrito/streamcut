@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>streamcut</title>
+<style>
+/* Layout: project list on the left; the selected stream on the right — status, jobs, VOD timeline, clips, transcript. */
+:root {
+  --bg: #f4f3f7; --panel: #ffffff; --ink: #18161f; --muted: #66617a; --line: #e3e0ea; --soft: #efedf4;
+  --accent: #ffd60a; --accent-ink: #18161f; --violet: #7b5cff; --good: #1e8a4d; --good-bg: #e2f4e9;
+  --bad: #c2372c; --bad-bg: #fbe6e3; --warn: #9a6400; --warn-bg: #fcefd6;
+  --ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #121117; --panel: #1b1a22; --ink: #ecebf2; --muted: #a29db4; --line: #2c2a36; --soft: #22212b;
+  --accent: #ffd60a; --accent-ink: #121117; --violet: #9d86ff; --good: #5dd394; --good-bg: #16301f;
+  --bad: #ff7b6e; --bad-bg: #3a1714; --warn: #f2b65a; --warn-bg: #352610; color-scheme: dark } }
+* { box-sizing: border-box }
+html, body { height: 100% }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 var(--ui); display: grid;
+       grid-template-columns: 280px minmax(0, 1fr) }
+code, .mono { font-family: var(--mono); font-size: 12.5px }
+button { font: inherit; color: inherit }
+:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px }
+
+/* sidebar */
+aside { border-right: 1px solid var(--line); background: var(--panel); overflow-y: auto; padding: 18px 12px; }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 17px; padding: 0 6px 14px }
+.brand i { width: 12px; height: 22px; border-radius: 3px; background: var(--accent); display: inline-block;
+           box-shadow: 6px 0 0 var(--violet) }
+.plist { display: grid; gap: 4px; list-style: none; margin: 0; padding: 0 }
+.plist button { width: 100%; text-align: left; border: 0; background: none; border-radius: 8px; padding: 9px 10px;
+                cursor: pointer; display: grid; gap: 2px }
+.plist button:hover { background: var(--soft) }
+.plist button[aria-current="true"] { background: var(--soft); box-shadow: inset 3px 0 0 var(--violet) }
+.plist .pn { font-weight: 600; line-height: 1.3 }
+.plist .pm { color: var(--muted); font-size: 12px; display: flex; gap: 8px; flex-wrap: wrap }
+.plist .pp { color: var(--muted); font-size: 12px; line-height: 1.3; word-break: break-word }
+.parent { color: var(--muted); font-size: 13px; margin-bottom: 2px; word-break: break-word }
+.empty { color: var(--muted); padding: 10px; font-size: 13px }
+
+/* main */
+main { overflow-y: auto; padding: 24px 28px 60px; display: grid; gap: 22px; align-content: start; min-width: 0 }
+header h1 { margin: 0; font-size: 24px; line-height: 1.2; text-wrap: balance }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--muted); font-size: 13px; margin-top: 6px }
+.meta b { color: var(--ink); font-weight: 600 }
+section > h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 0 0 10px }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px }
+
+.pill { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; padding: 2px 8px;
+        border-radius: 999px; white-space: nowrap }
+.pill.ok { color: var(--good); background: var(--good-bg) } .pill.bad { color: var(--bad); background: var(--bad-bg) }
+.pill.warn { color: var(--warn); background: var(--warn-bg) } .pill.idle { color: var(--muted); background: var(--soft) }
+.pill.run { color: var(--violet); background: color-mix(in srgb, var(--violet) 14%, transparent) }
+
+/* jobs */
+.jobs { display: grid; gap: 8px }
+.job { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 10px 14px; align-items: center }
+.job .jl { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.job .jt { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums }
+.bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--soft); overflow: hidden }
+.bar i { display: block; height: 100%; background: var(--violet); border-radius: 3px; transition: width .6s }
+.bar.ind i { width: 30%; animation: slide 1.4s ease-in-out infinite }
+@keyframes slide { from { transform: translateX(-100%) } to { transform: translateX(340%) } }
+@media (prefers-reduced-motion: reduce) { .bar.ind i { animation: none; width: 100%; opacity: .5 } }
+.job .err { grid-column: 1 / -1; color: var(--bad); font-size: 12.5px }
+
+/* timeline */
+.tl { padding: 14px 16px 10px; position: relative }
+.tl svg { width: 100%; display: block; overflow: visible }
+.tl .lbl { fill: var(--muted); font: 11px var(--ui) }
+.tl .tick { stroke: var(--line) }
+.tl .cand { fill: var(--accent) }
+.tl .seg { cursor: pointer }
+.tl .seg:hover { opacity: .75 }
+.tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--panel); font-size: 12px;
+       padding: 4px 8px; border-radius: 6px; max-width: 360px; z-index: 5 }
+
+/* clips */
+.clips { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px }
+.clip { display: grid; grid-template-columns: 132px 1fr; gap: 12px; padding: 12px; min-width: 0 }
+.vid { width: 132px; aspect-ratio: 9 / 16; border-radius: 8px; background: var(--soft); overflow: hidden;
+       display: grid; place-items: center; color: var(--muted); font-size: 12px; text-align: center }
+.vid video { width: 100%; height: 100%; object-fit: cover; background: #000 }
+.cb { min-width: 0; display: grid; gap: 6px; align-content: start }
+.cb h3 { margin: 0; font-size: 15px; line-height: 1.3 }
+.cb .file { color: var(--muted); font-size: 12px; word-break: break-word }
+.chips { display: flex; flex-wrap: wrap; gap: 6px }
+.chip { font-size: 11.5px; color: var(--muted); background: var(--soft); border-radius: 6px; padding: 1px 7px;
+        font-variant-numeric: tabular-nums }
+.swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block }
+details { font-size: 12.5px }
+summary { cursor: pointer; color: var(--muted) }
+.segs { list-style: none; padding: 6px 0 0; margin: 0; display: grid; gap: 6px }
+.segs li { display: grid; gap: 1px }
+.segs button { border: 0; background: none; padding: 0; text-align: left; cursor: pointer; color: var(--violet);
+               font-family: var(--mono); font-size: 12px }
+.problems { color: var(--bad); font-size: 12px; margin: 0; padding-left: 16px }
+
+/* transcript */
+.tr { padding: 12px 16px; max-height: 340px; overflow-y: auto }
+.tr p { margin: 0 0 6px; display: grid; grid-template-columns: 64px 1fr; gap: 10px }
+.tr .t { color: var(--muted); font-family: var(--mono); font-size: 12px; padding-top: 1px }
+.tr p.hint { display: block; color: var(--muted) }
+
+@media (max-width: 760px) {
+  body { grid-template-columns: minmax(0, 1fr); height: auto }
+  aside { border-right: 0; border-bottom: 1px solid var(--line) }
+  main { padding: 18px 16px 48px }
+}
+</style>
+</head>
+<body>
+<aside>
+  <div class="brand"><i></i>streamcut</div>
+  <ul class="plist" id="plist"><li class="empty">Buscando proyectos…</li></ul>
+</aside>
+<main id="main">
+  <p class="empty">Elige un stream de la lista. Un proyecto aparece aquí cuando el agente (o <code>open_project</code>)
+  crea <code>_trabajo/project.json</code> en la carpeta del stream.</p>
+</main>
+<div class="tip" id="tip" hidden></div>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const hms = t => { t = Math.max(0, Math.floor(t)); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60;
+  return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` };
+const dur = s => s == null ? "—" : s < 60 ? `${s.toFixed(1)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
+const COLORS = ["#7b5cff", "#e2457a", "#1d9bf0", "#20a36b", "#f08c00", "#a149c9", "#0fa3a3", "#d6336c"];
+const color = i => COLORS[i % COLORS.length];
+
+let current = null, cands = null, lastSig = {}, transcriptFor = null;
+try { current = localStorage.getItem("streamcut.project") } catch (e) {}
+
+async function api(path) {
+  const r = await fetch(path, {cache: "no-store"});
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+// ---------------------------------------------------------------- projects
+async function loadProjects() {
+  let list;
+  try { list = await api("/api/projects") } catch (e) { $("#plist").innerHTML = `<li class="empty">${esc(e.message)}</li>`; return }
+  if (!list.length) { $("#plist").innerHTML = '<li class="empty">No hay proyectos todavía.</li>'; return }
+  list.sort((a, b) => b.updated - a.updated);
+  if (!current || !list.some(p => p.id === current)) select(list[0].id, false);
+  $("#plist").innerHTML = list.map(p => `<li><button data-id="${esc(p.id)}" aria-current="${p.id === current}">
+    <span class="pn">${esc(p.name)}</span>${p.parent ? `<span class="pp">${esc(p.parent)}</span>` : ""}
+    <span class="pm"><span>${p.rendered}/${p.n_clips} clips</span>${p.transcript ? "" : "<span>sin transcripción</span>"}
+    ${p.running ? `<span class="pill run">${p.running} en curso</span>` : ""}</span></button></li>`).join("");
+}
+$("#plist").addEventListener("click", e => { const b = e.target.closest("button[data-id]"); if (b) select(b.dataset.id) });
+
+function select(id, refresh = true) {
+  current = id; cands = null; lastSig = {}; transcriptFor = null;
+  try { localStorage.setItem("streamcut.project", id) } catch (e) {}
+  document.querySelectorAll("#plist button").forEach(b => b.setAttribute("aria-current", b.dataset.id === id));
+  $("#main").innerHTML = '<p class="empty">Cargando…</p>';
+  if (refresh) loadStatus();
+}
+
+// ---------------------------------------------------------------- status
+function skeleton() {
+  $("#main").innerHTML = `
+    <header><div class="parent" id="pparent"></div><h1 id="ptitle"></h1><div class="meta" id="pmeta"></div></header>
+    <section><h2>Trabajos</h2><div class="jobs" id="jobs"></div></section>
+    <section><h2>Línea de tiempo del VOD</h2><div class="card tl" id="tl"></div></section>
+    <section><h2>Clips</h2><div class="clips" id="clips"></div></section>
+    <section><h2>Transcripción</h2><div class="card tr" id="tr"><p class="hint">Haz clic en un tramo de la línea de tiempo o en un segmento de un clip.</p></div></section>`;
+}
+
+async function loadStatus() {
+  if (!current) return;
+  let st;
+  try { st = await api(`/api/project/${encodeURIComponent(current)}/status`) }
+  catch (e) { $("#main").innerHTML = `<p class="empty">${esc(e.message)}</p>`; return }
+  if (!$("#ptitle")) skeleton();
+  $("#ptitle").textContent = st.name;
+  $("#pparent").textContent = st.parent || "";
+  const tr = st.transcript;
+  const trText = tr.present ? `<b>${tr.words.toLocaleString("es-MX")}</b> palabras`
+    : tr.progress ? `transcribiendo ${Math.round(tr.progress.fraction * 100)} %` : "sin transcripción";
+  $("#pmeta").innerHTML = `<span>VOD <b>${esc((st.src || "").split("/").pop())}</b></span>
+    <span>duración <b>${st.duration_hms || "—"}</b></span><span>escena OBS <b>${esc(st.layout)}</b></span>
+    <span>transcripción: ${trText}</span>`;
+  renderJobs(st);
+  renderClips(st);
+  if (!cands && tr.present) { cands = []; api(`/api/project/${encodeURIComponent(current)}/candidates`).then(c => { cands = c; renderTimeline(st) }).catch(() => {}) }
+  renderTimeline(st);
+}
+
+function renderJobs(st) {
+  const jobs = st.jobs.filter(j => j.state === "running" || (st.now - (j.finished || j.started)) < 3600).slice(0, 6);
+  if (!jobs.length) { $("#jobs").innerHTML = '<p class="empty" style="padding:0">Nada en curso.</p>'; return }
+  $("#jobs").innerHTML = jobs.map(j => {
+    const run = j.state === "running";
+    const prog = run && j.kind === "transcribe" ? st.transcript.progress : null;
+    const pill = {running: '<span class="pill run">en curso</span>', done: '<span class="pill ok">listo</span>',
+      failed: '<span class="pill bad">falló</span>', interrupted: '<span class="pill warn">interrumpido</span>'}[j.state] || "";
+    const res = j.result && j.result.ok === false ? `<div class="err">Verificación: ${esc((j.result.problems || []).join("; "))}</div>` : "";
+    return `<div class="card job"><span class="jl">${esc(j.label || j.kind)}</span>
+      <span class="jt">${pill} ${dur(j.elapsed || 0)}${prog ? ` · ${hms(prog.done)} / ${hms(prog.total)}` : ""}</span>
+      ${run ? `<div class="bar ${prog ? "" : "ind"}"><i style="${prog ? `width:${prog.fraction * 100}%` : ""}"></i></div>` : ""}
+      ${j.error ? `<div class="err">${esc(j.error)}</div>` : ""}${res}</div>`;
+  }).join("");
+}
+
+function verifyPill(c) {
+  if (c.rendering) return '<span class="pill run">renderizando…</span>';
+  if (!c.url) return '<span class="pill idle">sin render</span>';
+  if (!c.verify) return '<span class="pill warn">sin verificar</span>';
+  return c.verify.ok ? '<span class="pill ok">verificado</span>' : '<span class="pill bad">falló verify</span>';
+}
+
+function renderClips(st) {
+  const box = $("#clips");
+  if (!st.clips.length) { box.innerHTML = '<p class="empty" style="padding:0">Todavía no hay clips.</p>'; lastSig = {}; return }
+  const ids = st.clips.map(c => c.id);
+  [...box.children].forEach(el => { if (!ids.includes(el.dataset.id)) el.remove() });
+  st.clips.forEach((c, i) => {
+    let el = box.querySelector(`[data-id="${CSS.escape(c.id)}"]`);
+    const sig = JSON.stringify([c.title, c.mtime, c.verify, c.segs.length, c.duration_estimate, c.blur, c.rendering]);
+    if (el && lastSig[c.id] === sig) return;
+    lastSig[c.id] = sig;
+    const real = c.verify ? c.verify.video : null;
+    const html = `
+      <div class="vid">${c.rendering ? "renderizando…" : c.url ? `<video controls preload="metadata" src="${c.url}?v=${Math.round(c.mtime)}"></video>` : "aún sin<br>renderizar"}</div>
+      <div class="cb">
+        <h3>${esc(c.title)}</h3>
+        <div class="file">${esc(c.file)}</div>
+        <div class="chips">${verifyPill(c)}${c.kind === "compilado" ? '<span class="chip">compilado</span>' : ""}
+          <span class="chip"><span class="swatch" style="background:${color(i)}"></span> ${c.segs.length} segmentos</span>
+          <span class="chip">${real ? dur(real) : `≈ ${dur(c.duration_estimate)}`}</span>
+          ${c.blur.length ? `<span class="chip">censura ×${c.blur.length}</span>` : ""}</div>
+        ${c.verify && !c.verify.ok ? `<ul class="problems">${c.verify.problems.map(p => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}
+        <details><summary>Segmentos y lo que se dice</summary><ul class="segs">${c.segs.map(s =>
+          `<li><button data-t0="${s.a}" data-t1="${s.b}">${hms(s.a)} → ${hms(s.b)}</button><span>${esc(s.text) || "<i>(sin voz)</i>"}</span></li>`).join("")}</ul></details>
+      </div>`;
+    if (!el) { el = document.createElement("article"); el.className = "card clip"; el.dataset.id = c.id; box.appendChild(el) }
+    const v = el.querySelector("video");
+    if (v && !v.paused) return;          // never interrupt playback
+    el.innerHTML = html;
+  });
+}
+
+function tickLabel(t) {
+  const h = Math.floor(t / 3600), m = Math.round(t % 3600 / 60);
+  return h ? (m ? `${h} h ${m}` : `${h} h`) : (m ? `${m} min` : "0");
+}
+
+function renderTimeline(st) {
+  const box = $("#tl");
+  const D = st.duration;
+  if (!D) { box.innerHTML = '<p class="empty">Duración del VOD desconocida.</p>'; return }
+  const W = Math.max(box.clientWidth - 32, 300), rowH = 14, top = 30;
+  const rows = st.clips.length;
+  const H = top + Math.max(rows, 1) * (rowH + 6) + 18;
+  const x = t => (t / D) * W;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Línea de tiempo del VOD con los tramos de cada clip">`;
+  const step = D > 7200 ? 1800 : D > 1800 ? 600 : 300;
+  for (let t = 0; t <= D; t += step) svg += `<line class="tick" x1="${x(t)}" x2="${x(t)}" y1="14" y2="${H - 14}"/>
+    <text class="lbl" x="${x(t) + 3}" y="10">${tickLabel(t)}</text>`;
+  (cands || []).forEach(c => { const h = Math.min(12, 3 + c.score * 2);
+    svg += `<rect class="cand seg" data-t0="${c.t - 20}" data-t1="${c.t + 20}" data-tip="${esc(hms(c.t) + " · reacción · " + c.text.slice(0, 110))}" x="${x(c.t) - 1.5}" y="${top - 6 - h}" width="3" height="${h}" rx="1"/>` });
+  st.clips.forEach((c, i) => {
+    const y = top + i * (rowH + 6);
+    svg += `<line class="tick" x1="0" x2="${W}" y1="${y + rowH / 2}" y2="${y + rowH / 2}" stroke-dasharray="2 4"/>`;
+    c.segs.forEach(s => {
+      const w = Math.max(x(s.b) - x(s.a), 3);
+      svg += `<rect class="seg" fill="${color(i)}" rx="2" x="${x(s.a)}" y="${y}" width="${w}" height="${rowH}"
+        data-t0="${s.a}" data-t1="${s.b}" data-tip="${esc(c.title + " · " + hms(s.a) + " → " + hms(s.b))}"/>`;
+    });
+  });
+  svg += `<text class="lbl" x="0" y="${H - 2}">amarillo = reacciones fuertes del micrófono · cada fila = un clip</text></svg>`;
+  box.innerHTML = svg;
+}
+
+// ---------------------------------------------------------------- interactions
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-t0]");
+  if (b) showTranscript(+b.dataset.t0, +b.dataset.t1);
+});
+document.addEventListener("mousemove", e => {
+  const el = e.target.closest("[data-tip]"), tip = $("#tip");
+  if (!el) { tip.hidden = true; return }
+  tip.textContent = el.dataset.tip; tip.hidden = false;
+  tip.style.left = Math.min(e.clientX + 12, innerWidth - 370) + "px"; tip.style.top = (e.clientY + 14) + "px";
+});
+
+async function showTranscript(t0, t1) {
+  t0 = Math.max(0, t0 - 5); t1 = t1 + 5;
+  transcriptFor = [t0, t1];
+  const box = $("#tr");
+  if (!box) return;
+  box.innerHTML = '<p class="hint">Cargando…</p>';
+  try {
+    const lines = await api(`/api/project/${encodeURIComponent(current)}/transcript?t0=${t0}&t1=${t1}`);
+    box.innerHTML = `<p class="hint">${hms(t0)} → ${hms(t1)}</p>` + (lines.length ? lines.map(l =>
+      `<p><span class="t">${hms(l.s)}</span><span>${esc(l.text)}</span></p>`).join("") : '<p class="hint">No se dice nada en este tramo.</p>');
+    box.scrollIntoView({behavior: "smooth", block: "nearest"});
+  } catch (e) { box.innerHTML = `<p class="hint">${esc(e.message)}</p>` }
+}
+
+addEventListener("resize", () => { if (current) loadStatus() });
+loadProjects().then(loadStatus);
+setInterval(loadStatus, 2500);
+setInterval(loadProjects, 10000);
+</script>
+</body>
+</html>

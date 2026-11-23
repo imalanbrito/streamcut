@@ -21,3 +21,6 @@ streamcut = "streamcut.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["streamcut*"]
+
+[tool.setuptools.package-data]
+streamcut = ["webui/*.html"]

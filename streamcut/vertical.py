@@ -30,7 +30,7 @@ from .faces import crop_x
 from .media import ffmpeg, filter_script_args, wav_levels
 from .subtitles import vertical_ass
 from .timeline import map_time, tighten
-from .verify import verify
+from .verify import record as record_verify, verify
 
 CAM_H = 834                  # height of the camera band in the split layout (1080 * 272/352)
 GAME_H = 1920 - CAM_H
@@ -253,6 +253,7 @@ def render_all(clips_json: str, out_dir: str, layout: Layout, only: list | None 
         done.append(path)
         if check:
             rep = verify(path)
+            record_verify(work, rep)
             print(rep.summary(), flush=True)
             if not rep.ok:
                 failed.append(rep)

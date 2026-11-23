@@ -31,7 +31,11 @@ Original list:
 `skills/streamcut-editor/SKILL.md`: workflow with the MCP tools, the channel's editorial criteria,
 titles and safety rules. Next: learn from approved/rejected proposals (§5).
 
-## 3. Web GUI
+## 3. Web GUI — first version ✅ (`streamcut ui`, read-only)
+Done: project list, clips with player + verification, jobs with progress (jobs.json written by the MCP
+server), VOD timeline with clip segments and loud reactions, transcript of a clicked range. Standard
+library only, 127.0.0.1. Next: approve/reject proposals and edit titles from the page, then the chat panel.
+Original plan:
 * Timeline with transcript, mic loudness and candidate markers
 * Chat panel for instructions to the agent; every change is a diff on `clips.json` / the summary spec
 * Previews of each clip and chapter, approve/reject

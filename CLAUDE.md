@@ -31,7 +31,11 @@ Hoy el modo es *streamer*; después vendrán vlog, podcast y tutorial (ver `docs
   versión probada por stdio sobre el VOD del día 6 (ver `docs/MCP.md`). Hecho también: modelo de timeline neutral
   (`summary/timeline_model.py`) + exportador `xmeml` para Premiere/Resolve (`summary export --format xmeml`;
   validado con OpenTimelineIO, **falta probarlo en Premiere y Resolve**) y la skill editorial
-  `skills/streamcut-editor/SKILL.md` (criterio editorial + uso del MCP; instalación en `docs/MCP.md`). Los diálogos del juego (`game_subs`) son
+  `skills/streamcut-editor/SKILL.md` (criterio editorial + uso del MCP; instalación en `docs/MCP.md`).
+- **UI web** (`streamcut ui ~/Desktop/Streams/Clips`, `streamcut/webui/`): solo lectura; muestra clips con
+  reproductor y `verify`, trabajos en curso (`_trabajo/jobs.json`), línea de tiempo y transcripción. En la Mac del autor:
+  MCP configurado en Claude Desktop; skill enlazada en `~/.claude/skills` (Claude Code) y en zip para subirla a
+  Claude Desktop (`~/Desktop/Streams/_herramientas/streamcut-editor.zip`). Los diálogos del juego (`game_subs`) son
   opcionales: solo se procesan si el clip los trae.
   Los clips de los streams 2026-11-08 a 2026-11-22 se hicieron con los scripts de `legacy/`.
 - `legacy/` tiene los **scripts que se usaron en producción** y que tienen más funciones. **No se
@@ -76,7 +80,7 @@ python -m venv .venv && source .venv/bin/activate
 pip install -e ".[faces,dev,mcp]"      # faces = opencv-python-headless<5 (CascadeClassifier); mcp = servidor MCP
 pytest -q                              # tests (rápidos, sin media)
 streamcut doctor                       # revisa ffmpeg (libass, libx264) y la fuente
-streamcut --help                       # CLI: transcribe | candidates | faces | clips | verify | concat | doctor | mcp | summary plan/render/fcpxml
+streamcut --help                       # CLI: transcribe | candidates | faces | clips | verify | concat | doctor | mcp | ui | summary plan/render/export
 ```
 
 Requisitos de sistema: **ffmpeg con libass y libx264** (macOS: `brew install ffmpeg-full`, keg-only → PATH),
@@ -180,4 +184,4 @@ Clip con mejor resultado: *"En búsqueda del taconcito en GTA VI"* — 78K vista
 3. `streamcut/mcp_server.py`: ya existe (ver `docs/MCP.md`); faltan `plan_summary`, `render_chapter`,
    `export_fcpxml` y un `preview` en video.
 4. `skills/streamcut-editor/SKILL.md`: ya existe; mantenerla al día cuando cambien herramientas o el criterio.
-5. GUI web (ver `docs/ROADMAP.md`).
+5. GUI web: primera versión hecha; siguiente: aprobar/rechazar propuestas y editar títulos desde la página.
