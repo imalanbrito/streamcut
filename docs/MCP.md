@@ -1,0 +1,69 @@
+# MCP server
+
+`streamcut mcp` runs an MCP server on stdio, so an AI agent (Claude Desktop, Claude Code, any MCP
+client) can edit a stream: open the project, transcribe, search the transcript, look at frames, write
+clips and render them.
+
+```bash
+pip install -e ".[mcp]"
+streamcut mcp
+```
+
+## Connect it
+
+The client starts the server itself, so give it the full path of the `streamcut` executable inside
+the venv. GUI apps (Claude Desktop) do **not** read `~/.zshrc`: put the ffmpeg with libass on the
+`PATH` in the config.
+
+**Claude Desktop** — `~/Library/Application Support/Claude/claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "streamcut": {
+      "command": "/ABSOLUTE/PATH/TO/streamcut/.venv/bin/streamcut",
+      "args": ["mcp"],
+      "env": {"PATH": "/opt/homebrew/opt/ffmpeg-full/bin:/opt/homebrew/bin:/usr/bin:/bin"}
+    }
+  }
+}
+```
+
+Restart Claude Desktop after editing it.
+
+**Claude Code** (from the repo folder):
+
+```bash
+claude mcp add streamcut --env PATH="/opt/homebrew/opt/ffmpeg-full/bin:/opt/homebrew/bin:/usr/bin:/bin" \
+  -- "$PWD/.venv/bin/streamcut" mcp
+```
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `open_project(out_dir, src?, layout?)` | Open or create the project of one stream. `out_dir` is the stream's output folder; working files go to `out_dir/_trabajo`. |
+| `project_status()` | VOD, transcript, clips (estimated duration, rendered or not), running jobs. |
+| `transcribe(model?, language?)` | Background job: mic track → `words.json` (~10 min for 3 h). |
+| `job_status(job_id?)` | State of a job: running / done / failed, result or error. |
+| `candidates(top?)` | Loudest reactions with the transcript around them. |
+| `search_transcript(query)` | Where a word or phrase is said (accent/case-insensitive). |
+| `read_transcript(start, end)` | Transcript of a range, one line per phrase (≤ 15 min). |
+| `get_frame(t)` | Still of the VOD at `t` (image). |
+| `preview_range(start, end, n?)` | n stills of a range tiled into one image. |
+| `list_clips()` / `get_clip(id)` | Clips of the project / one clip with its transcript. |
+| `add_clip(title, segs, ...)` / `update_clip(id, changes)` / `remove_clip(id)` | Edit `clips.json`. |
+| `render_clip(id)` | Background job: render `NN - Title.mp4` and verify it. |
+
+Times are VOD seconds or `"h:mm:ss"`. Long operations return a `job_id`; poll `job_status`.
+The server instructions carry the workflow and the editorial criteria for clips.
+
+## Example session
+
+> Abre el proyecto del stream de hoy (`~/Desktop/Streams/Clips/2026-11-23 Juego dia 7`, VOD
+> `~/Desktop/Streams/VODs/2026-11-23 15-00-00.mp4`, layout `examples/layout.2026-11-17.json`),
+> transcríbelo y propón 5 clips. Renderiza los que te apruebe.
+
+The agent calls `open_project`, `transcribe`, polls `job_status`, reads `candidates` and
+`search_transcript`, checks moments with `preview_range`, writes clips with `add_clip` and renders
+them with `render_clip`.

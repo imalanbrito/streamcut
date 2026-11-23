@@ -1,0 +1,223 @@
+"""MCP server: lets an AI agent (Claude Desktop, Claude Code, any MCP client) edit a stream.
+
+Run with `streamcut mcp` (stdio). The agent opens a project (the output folder of one stream),
+transcribes it, searches the transcript, looks at frames, writes clips and renders them. Long
+operations run as background jobs; poll them with `job_status`.
+
+Times can be given as seconds (3725.5) or as "h:mm:ss" ("1:02:05.5"); they are VOD times.
+"""
+from __future__ import annotations
+
+import functools
+import os
+
+from mcp.server.mcpserver import Image, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+
+from . import project as P
+
+INSTRUCTIONS = """streamcut turns a long stream recording (VOD) into vertical clips for TikTok/Reels/Shorts.
+
+Workflow: open_project -> transcribe (job, ~10 min for 3 h) -> candidates / search_transcript /
+read_transcript to find moments -> get_frame / preview_range to look -> add_clip -> render_clip (job)
+-> job_status until done -> fix and re-render if verification fails.
+
+All times are VOD seconds (or "h:mm:ss"). A clip is a list of segments [[start, end], ...] played in
+order; silences inside are trimmed automatically, so give generous ranges around the speech.
+Segment indices listed in `keep` are not trimmed (gameplay with no talking). `kind: "compilado"`
+makes a compilation (segments in chronological order).
+
+Editorial criteria for clips: a goal or question in the first second; a complete mini story
+(goal -> attempts -> punchline); cuts every ~3 s, no dead air; 40-65 s; end on a punchline or a
+call to action; chronological order. Always blur nudity (blur_ranges) and never show full names of
+chat users. Titles are Spanish TikTok-style hooks; they become the file name, never burned in."""
+
+mcp = MCPServer("streamcut", instructions=INSTRUCTIONS)
+
+
+def tool(fn):
+    """Register a tool; expected errors (bad input, missing project/transcript/clip) reach the agent
+    as a plain message instead of a generic "Error executing tool"."""
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except (ValueError, KeyError, FileNotFoundError) as e:
+            raise ToolError(str(e.args[0]) if isinstance(e, KeyError) and e.args else str(e)) from None
+    return mcp.tool()(wrapper)
+
+_jobs = P.Jobs()
+_state: dict = {"project": None}
+
+
+def _project() -> P.Project:
+    if _state["project"] is None:
+        raise ValueError("no project open: call open_project first")
+    return _state["project"]
+
+
+def _status(p: P.Project) -> dict:
+    meta = p.meta()
+    has_words = os.path.exists(p.words_path)
+    return {"out_dir": p.out, "src": meta.get("src"), "layout": meta.get("layout") or "default",
+            "vod_duration": P.hms(p.vod_duration()), "transcript": has_words,
+            "n_words": len(p.words()) if has_words else 0, "clips": p.clip_summary(),
+            "jobs": [j for j in _jobs.all() if j["state"] == "running"]}
+
+
+# ------------------------------------------------------------------------------- project
+
+@tool
+def open_project(out_dir: str, src: str | None = None, layout: str | None = None) -> dict:
+    """Open (or create) the project of one stream. `out_dir` is the stream's output folder (clips are
+    written there, working files in out_dir/_trabajo). For a new project pass `src`, the VOD path, and
+    optionally `layout`, the OBS scene profile JSON (facecam box, audio tracks)."""
+    _state["project"] = P.Project.open(out_dir, src, layout)
+    return _status(_state["project"])
+
+
+@tool
+def project_status() -> dict:
+    """VOD, transcript, clips (with estimated duration after trimming silences and whether they are
+    rendered) and running jobs."""
+    return _status(_project())
+
+
+@tool
+def job_status(job_id: str | None = None) -> dict | list:
+    """State of a background job (running / done / failed, elapsed seconds, result or error).
+    Without job_id: all jobs of this session."""
+    return _jobs.status(job_id) if job_id else _jobs.all()
+
+
+# ------------------------------------------------------------------------------- transcript
+
+@tool
+def transcribe(model: str = "small", language: str = "es") -> dict:
+    """Start transcribing the microphone track (background job, ~10 min for a 3 h VOD on a Mac).
+    `model` is a faster-whisper size or a local model folder. Progress: job_status."""
+    p = _project()
+    jid = _jobs.start("transcribe", p.transcribe, model, language)
+    return {"job_id": jid, "progress_file": os.path.join(p.work, "progress.txt")}
+
+
+@tool
+def candidates(top: int = 25) -> list:
+    """Loudest reactions in the stream with the transcript around each one: a starting list of moments."""
+    from .analyze import candidates as find
+    p = _project()
+    res = find(p.mic_wav, p.words_path, top)
+    return [{"t": round(r["t"], 1), "time": P.hms(r["t"]), "score": round(r["score"], 2), "text": r["text"]}
+            for r in res]
+
+
+@tool
+def search_transcript(query: str, limit: int = 30) -> list:
+    """Find where a word or phrase is said (ignores accents, case and punctuation; the last word may
+    be a prefix). Hits closer than 20 s are merged. Returns time and the words around each hit."""
+    return P.search_words(_project().words(), query, limit=limit)
+
+
+@tool
+def read_transcript(start: float | str, end: float | str) -> list:
+    """Transcript between two VOD times, one line per phrase with start/end seconds (max 15 minutes)."""
+    t0, t1 = P.to_seconds(start), P.to_seconds(end)
+    if t1 - t0 > 900:
+        raise ValueError("range too long: ask for 15 minutes or less")
+    return P.transcript_lines(_project().words(), t0, t1)
+
+
+# ------------------------------------------------------------------------------- looking
+
+@tool
+def get_frame(t: float | str) -> Image:
+    """A still of the VOD at time t, to check what is on screen (facecam, game, chat, nudity...)."""
+    return Image(path=_project().frame(P.to_seconds(t)))
+
+
+@tool
+def preview_range(start: float | str, end: float | str, n: int = 6) -> Image:
+    """n stills (2-12) evenly spaced between start and end, tiled into one image: a quick look at a range."""
+    return Image(path=_project().contact_sheet(P.to_seconds(start), P.to_seconds(end), n))
+
+
+# ------------------------------------------------------------------------------- clips
+
+def _seg_list(segs) -> list:
+    return [[P.to_seconds(a), P.to_seconds(b)] for a, b in segs]
+
+
+@tool
+def list_clips() -> list:
+    """Clips of the project: id, title, output file name, estimated duration, rendered or not."""
+    return _project().clip_summary()
+
+
+@tool
+def get_clip(clip_id: str) -> dict:
+    """Full definition of one clip (segments, keep, blur_ranges, ...) plus its transcript."""
+    p = _project()
+    c = P.find_clip(p.clips(), clip_id)
+    words = p.words() if os.path.exists(p.words_path) else []
+    text = [{"seg": [a, b], "text": " ".join(w["w"] for w in words if a <= w["s"] < b)} for a, b in c["segs"]]
+    return {**c, "transcript": text}
+
+
+@tool
+def add_clip(title: str, segs: list, keep: list[int] | None = None, sub_from: float | None = None,
+             kind: str | None = None, blur_ranges: list | None = None, mode: str | None = None) -> dict:
+    """Add a clip. `segs`: [[start, end], ...] in VOD time, played in this order. `keep`: indices of
+    segments not to trim (silent gameplay). `sub_from`: hide subtitles before this VOD time.
+    `kind`: "compilado" for a compilation. `blur_ranges`: [[start, end], ...] VOD time to blur the game
+    (facecam stays sharp). `mode`: "cam" for camera-only scenes. Returns the clip with its id."""
+    p = _project()
+    cfg = p.clips()
+    opts = {"keep": keep, "sub_from": P.to_seconds(sub_from) if sub_from is not None else None, "kind": kind,
+            "blur_ranges": _seg_list(blur_ranges) if blur_ranges else None, "mode": mode}
+    clip = P.add_clip(cfg, title, _seg_list(segs), p.vod_duration(), **opts)
+    p.save_clips(cfg)
+    return clip
+
+
+@tool
+def update_clip(clip_id: str, changes: dict) -> dict:
+    """Change fields of a clip, e.g. {"title": "...", "segs": [[a, b], ...], "keep": [2],
+    "blur_ranges": [[a, b]]}. A null value removes an optional field."""
+    p = _project()
+    cfg = p.clips()
+    if "segs" in changes and changes["segs"]:
+        changes["segs"] = _seg_list(changes["segs"])
+    if changes.get("blur_ranges"):
+        changes["blur_ranges"] = _seg_list(changes["blur_ranges"])
+    clip = P.update_clip(cfg, clip_id, p.vod_duration(), **changes)
+    p.save_clips(cfg)
+    return clip
+
+
+@tool
+def remove_clip(clip_id: str) -> dict:
+    """Delete a clip from the project (an already rendered video file is left on disk)."""
+    p = _project()
+    cfg = p.clips()
+    c = P.remove_clip(cfg, clip_id)
+    p.save_clips(cfg)
+    return {"removed": c["id"], "title": c.get("title")}
+
+
+@tool
+def render_clip(clip_id: str) -> dict:
+    """Render one clip to "NN - Title.mp4" in the project folder (background job, ~30-90 s). The
+    result includes the verification (A/V durations, silences, decode errors); a clip is only
+    finished if ok is true."""
+    p = _project()
+    P.find_clip(p.clips(), clip_id)
+    p.words()
+    return {"job_id": _jobs.start(f"render_{clip_id}", p.render, clip_id)}
+
+
+def main() -> None:
+    mcp.run()
+
+
+if __name__ == "__main__":
+    main()

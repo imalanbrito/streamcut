@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "streamcut"
-version = "0.1.0"
+version = "0.2.0"
 description = "Turn long stream recordings (OBS) into vertical clips and edited summaries with subtitles, sound effects and Final Cut Pro export."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -13,6 +13,7 @@ dependencies = ["numpy>=1.24", "faster-whisper>=1.0"]
 
 [project.optional-dependencies]
 faces = ["opencv-python-headless>=4.8,<5"]
+mcp = ["mcp>=2.3,<3"]
 dev = ["pytest"]
 
 [project.scripts]

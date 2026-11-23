@@ -15,8 +15,12 @@ Still untested on real media: `summary render` / `fcpxml` and `transcribe`.
 * Compilations from the CLI; `verify` command (A/V durations, silences, full decode)
 * End-to-end run on a real VOD, compared with the legacy output; install docs tested on macOS
 
-## 2. MCP server
-Expose the engine as tools so any MCP client (Claude Desktop, Claude Code, other agents) can drive it:
+## 2. MCP server — first version ✅ (`streamcut mcp`, see `docs/MCP.md`)
+Expose the engine as tools so any MCP client (Claude Desktop, Claude Code, other agents) can drive it.
+Done: project, transcribe (job), candidates, search/read transcript, get_frame, preview_range (contact
+sheet), add/update/remove/get clip, render_clip (job, verified). Still to add: summary tools
+(`plan_summary`, `render_chapter`, `export_fcpxml`), a low-res video `preview`, transcript corrections.
+Original list:
 * `transcribe(src)`, `candidates(top)`, `search_transcript(query)`
 * `get_frame(t)` → image, so the agent can look before deciding zooms and crops
 * `add_clip / update_clip / render_clip(id)`

@@ -29,6 +29,7 @@ modes on the same engine (roadmap §6).
 | Check rendered files (A/V duration, silences, full decode) | `streamcut verify` | report, non-zero exit on failure |
 | Fallback compilation: join already rendered clips | `streamcut concat` | `.mp4` |
 | Check ffmpeg (libass, libx264) and the font | `streamcut doctor` | report |
+| Let an AI agent drive all of the above (MCP server: transcript search, frames, clips, renders) | `streamcut mcp` | see [docs/MCP.md](docs/MCP.md) |
 | Summary: resolve a spec (chapters + effects in stream time) into an edit decision list | `streamcut summary plan` | `plan.json` |
 | Summary: render 1920×1080/60 chapter by chapter and join | `streamcut summary render` | `summary.mp4` |
 | Summary: export as Final Cut Pro project (FCPXML 1.10) | `streamcut summary fcpxml` | `.fcpxml` + `media/` |
@@ -109,7 +110,7 @@ These are encoded in the code; they are the reason clips stay in sync:
 ## Status
 
 v0.2: clips and compilations run end to end from the CLI on a real VOD (2026-11-22). See [docs/ROADMAP.md](docs/ROADMAP.md) for the
-plan: an MCP server so AI agents can drive it, a web GUI, and a DaVinci Resolve adapter.
+plan: the MCP server (first version in [docs/MCP.md](docs/MCP.md)), a web GUI, and Premiere / DaVinci Resolve export.
 
 ## License
 

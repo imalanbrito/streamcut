@@ -18,15 +18,19 @@ Motor open-source que convierte VODs largos de stream (OBS) en:
 donde el usuario da instrucciones y un agente edita → **skill** con el criterio editorial.
 Hoy el modo es *streamer*; después vendrán vlog, podcast y tutorial (ver `docs/ROADMAP.md` §6).
 
-## Estado actual (léelo) — actualizado 2026-11-22
+## Estado actual (léelo) — actualizado 2026-11-23
 
-- `streamcut/` es la **v0.2** (rama `v0.2`): clips y compilados corren de punta a punta con el CLI sobre
+- `streamcut/` es la **v0.2** (en `main`): clips y compilados corren de punta a punta con el CLI sobre
   el VOD del día 6 y coinciden con lo entregado con legacy (duraciones ±0.02 s, cortes, subtítulos,
   encuadre). Prueba en `~/Desktop/Streams/Clips/2026-11-22 GTA VI dia 6 (1000 seguidores)/_prueba streamcut v0.2/`.
   También probados sobre ese VOD: `summary render` (con el EDL de legacy convertido; 276.02 s, igual
   cuadro por cuadro) y `transcribe` (9 min 40 s, tiempos alineados con legacy). `summary fcpxml` también
-  (DTD válido, misma estructura que el proyecto de legacy; falta abrirlo en Final Cut). Falta `summary plan`
+  (DTD válido, misma estructura que el de legacy, abierto en Final Cut por el autor). Falta `summary plan`
   con un spec real. Siguiente salida: otros editores (Premiere/Resolve), ver `docs/ROADMAP.md` §4.
+- **Servidor MCP** (`streamcut mcp`, `streamcut/mcp_server.py` + lógica en `streamcut/project.py`): primera
+  versión probada por stdio sobre el VOD del día 6 (ver `docs/MCP.md`). En curso: modelo de timeline neutral +
+  exportador `xmeml` (Premiere/Resolve) y la skill editorial. Los diálogos del juego (`game_subs`) son
+  opcionales: solo se procesan si el clip los trae.
   Los clips de los streams 2026-11-08 a 2026-11-22 se hicieron con los scripts de `legacy/`.
 - `legacy/` tiene los **scripts que se usaron en producción** y que tienen más funciones. **No se
   importan**: son la referencia para portar funciones al paquete (ver `legacy/README.md`). Cuando portes
@@ -67,10 +71,10 @@ humano o de Claude escribiendo el clips JSON), MCP, GUI.
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
-pip install -e ".[faces,dev]"          # faces = opencv-python-headless<5 (necesita CascadeClassifier)
+pip install -e ".[faces,dev,mcp]"      # faces = opencv-python-headless<5 (CascadeClassifier); mcp = servidor MCP
 pytest -q                              # tests (rápidos, sin media)
 streamcut doctor                       # revisa ffmpeg (libass, libx264) y la fuente
-streamcut --help                       # CLI: transcribe | candidates | faces | clips | verify | concat | doctor | summary plan/render/fcpxml
+streamcut --help                       # CLI: transcribe | candidates | faces | clips | verify | concat | doctor | mcp | summary plan/render/fcpxml
 ```
 
 Requisitos de sistema: **ffmpeg con libass y libx264** (macOS: `brew install ffmpeg-full`, keg-only → PATH),
@@ -171,7 +175,7 @@ Clip con mejor resultado: *"En búsqueda del taconcito en GTA VI"* — 78K vista
 
 1. Terminar la checklist de la v0.2 (arriba). Después, portar el resto de la lista anterior con tests.
 2. Perfiles de layout (`profiles/*.json`) y detección asistida de la caja de facecam.
-3. `streamcut/mcp_server.py`: herramientas `transcribe`, `search_transcript`, `get_frame`, `add_clip`,
-   `render_clip`, `plan_summary`, `render_chapter`, `export_fcpxml`, `preview`.
+3. `streamcut/mcp_server.py`: ya existe (ver `docs/MCP.md`); faltan `plan_summary`, `render_chapter`,
+   `export_fcpxml` y un `preview` en video.
 4. `skills/streamcut-editor/SKILL.md`: criterio editorial + cómo usar el CLI/MCP (cuando el CLI sea estable).
 5. GUI web (ver `docs/ROADMAP.md`).

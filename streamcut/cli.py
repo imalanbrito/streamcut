@@ -44,6 +44,7 @@ def main(argv=None):
     j.add_argument("files", nargs="+")
 
     sub.add_parser("doctor", help="check ffmpeg (libass, libx264), ffprobe and the subtitle font")
+    sub.add_parser("mcp", help="run the MCP server on stdio so an AI agent can edit (needs the [mcp] extra)")
 
     s = sub.add_parser("summary", help="horizontal summary: plan / render / fcpxml")
     ss = s.add_subparsers(dest="step", required=True)
@@ -106,6 +107,9 @@ def main(argv=None):
         print(r.summary())
         if not r.ok:
             raise SystemExit("verification FAILED")
+    elif a.cmd == "mcp":
+        from .mcp_server import main as serve
+        serve()
     elif a.cmd == "doctor":
         from .doctor import main as doctor
         raise SystemExit(doctor(layout.font))

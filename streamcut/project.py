@@ -1,0 +1,343 @@
+"""A stream project: one output folder per stream, driven step by step (used by the MCP server).
+
+Layout of a project folder (same as the CLI workflow):
+
+    <out>/                       final clips "NN - Title.mp4", Compilados/, summary, Final Cut/
+    <out>/_trabajo/project.json  {"src": VOD path, "layout": layout JSON path or null}
+    <out>/_trabajo/clips.json    clips config (src, mic_wav, words, clips: [...])
+    <out>/_trabajo/mic.wav, words.json, segments.txt   (from transcribe)
+    <out>/_trabajo/frames/       stills and contact sheets for the agent to look at
+
+Pure helpers (search, transcript ranges, clip editing) are separate from the media operations so they
+can be tested without video.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import threading
+import time
+import traceback
+import unicodedata
+import uuid
+
+from .config import Layout
+from .media import duration, ffmpeg
+from .timeline import tighten
+
+
+# ------------------------------------------------------------------------------- pure helpers
+
+def norm(text: str) -> str:
+    """Lowercase, no accents, no punctuation: 'Tacón!' -> 'tacon'."""
+    t = unicodedata.normalize("NFD", text.lower())
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+    return re.sub(r"[^\w\s]", "", t).strip()
+
+
+def to_seconds(t) -> float:
+    """3725, 3725.5, "3725.5", "1:02:05", "62:05" or "1:02:05.5" -> seconds."""
+    if isinstance(t, (int, float)):
+        return float(t)
+    parts = str(t).strip().split(":")
+    if not 1 <= len(parts) <= 3:
+        raise ValueError(f"bad time {t!r}")
+    sec = 0.0
+    for p in parts:
+        sec = sec * 60 + float(p)
+    return sec
+
+
+def hms(t: float) -> str:
+    t = int(t)
+    return f"{t // 3600}:{t % 3600 // 60:02d}:{t % 60:02d}"
+
+
+def search_words(words: list, query: str, context: int = 10, limit: int = 30, min_gap: float = 20.0) -> list:
+    """Find a word or phrase (accent/case/punctuation-insensitive). Returns
+    [{"t": start, "end": end, "time": "h:mm:ss", "text": words around}] — hits closer than `min_gap`
+    seconds to the previous one are merged into it."""
+    q = [norm(x) for x in query.split() if norm(x)]
+    if not q:
+        return []
+    keys = [norm(w["w"]) for w in words]
+    out = []
+    for i in range(len(words) - len(q) + 1):
+        if all(keys[i + j] == q[j] or (j == len(q) - 1 and keys[i + j].startswith(q[j])) for j in range(len(q))):
+            t, end = words[i]["s"], words[i + len(q) - 1]["e"]
+            if out and t - out[-1]["end"] < min_gap:
+                out[-1]["end"] = end
+                out[-1]["hits"] += 1
+                continue
+            a, b = max(0, i - context), min(len(words), i + len(q) + context)
+            out.append({"t": t, "end": end, "time": hms(t), "hits": 1,
+                        "text": " ".join(w["w"] for w in words[a:b])})
+            if len(out) >= limit:
+                break
+    return out
+
+
+def transcript_lines(words: list, t0: float, t1: float, max_gap: float = 0.8, max_words: int = 18) -> list:
+    """Words in [t0, t1) grouped into lines (new line at pauses > max_gap): [{"s","e","text"}]."""
+    lines, cur = [], []
+    for w in words:
+        if w["s"] < t0 or w["s"] >= t1:
+            continue
+        if cur and (w["s"] - cur[-1]["e"] > max_gap or len(cur) >= max_words):
+            lines.append(cur)
+            cur = []
+        cur.append(w)
+    if cur:
+        lines.append(cur)
+    return [{"s": round(c[0]["s"], 2), "e": round(c[-1]["e"], 2), "text": " ".join(w["w"] for w in c)} for c in lines]
+
+
+def validate_segs(segs, vod_dur: float | None = None) -> list:
+    """[[a, b], ...] as floats; raises ValueError on empty, reversed or out-of-range segments."""
+    out = []
+    if not segs:
+        raise ValueError("segs is empty")
+    for s in segs:
+        if len(s) != 2:
+            raise ValueError(f"segment {s} must be [start, end]")
+        a, b = float(s[0]), float(s[1])
+        if not 0 <= a < b:
+            raise ValueError(f"segment [{a}, {b}]: start must be >= 0 and before end")
+        if vod_dur and b > vod_dur + 0.5:
+            raise ValueError(f"segment [{a}, {b}] ends after the VOD ({vod_dur:.1f} s)")
+        out.append([round(a, 3), round(b, 3)])
+    return out
+
+
+CLIP_FIELDS = {"title", "segs", "keep", "sub_from", "mode", "layout", "blur_ranges", "kind", "n", "cam_x"}
+
+
+def next_id(clips: list, kind: str | None) -> str:
+    prefix = "K" if kind == "compilado" else ""
+    used = {c["id"] for c in clips}
+    n = 1
+    while f"{prefix}{n:02d}" in used:
+        n += 1
+    return f"{prefix}{n:02d}"
+
+
+def add_clip(cfg: dict, title: str, segs, vod_dur: float | None = None, **opts) -> dict:
+    unknown = set(opts) - CLIP_FIELDS
+    if unknown:
+        raise ValueError(f"unknown clip fields: {sorted(unknown)}")
+    clip = {"id": next_id(cfg["clips"], opts.get("kind")), "title": title, "segs": validate_segs(segs, vod_dur)}
+    clip.update({k: v for k, v in opts.items() if v is not None})
+    cfg["clips"].append(clip)
+    return clip
+
+
+def find_clip(cfg: dict, clip_id: str) -> dict:
+    for c in cfg["clips"]:
+        if c["id"] == clip_id:
+            return c
+    raise KeyError(f"no clip with id {clip_id!r} (have: {[c['id'] for c in cfg['clips']]})")
+
+
+def update_clip(cfg: dict, clip_id: str, vod_dur: float | None = None, **changes) -> dict:
+    """Set fields of a clip; a value of None removes that field (except title/segs)."""
+    unknown = set(changes) - CLIP_FIELDS
+    if unknown:
+        raise ValueError(f"unknown clip fields: {sorted(unknown)}")
+    c = find_clip(cfg, clip_id)
+    for k, v in changes.items():
+        if v is None:
+            if k not in ("title", "segs"):
+                c.pop(k, None)
+        elif k == "segs":
+            c["segs"] = validate_segs(v, vod_dur)
+        else:
+            c[k] = v
+    return c
+
+
+def remove_clip(cfg: dict, clip_id: str) -> dict:
+    c = find_clip(cfg, clip_id)
+    cfg["clips"].remove(c)
+    return c
+
+
+# ------------------------------------------------------------------------------- background jobs
+
+class Jobs:
+    """Long operations (transcribe, render) run in a thread; the agent polls `status(id)`."""
+
+    def __init__(self):
+        self._jobs: dict = {}
+        self._lock = threading.Lock()
+
+    def start(self, kind: str, fn, *args, **kwargs) -> str:
+        jid = f"{kind}-{uuid.uuid4().hex[:6]}"
+        job = {"id": jid, "kind": kind, "state": "running", "started": time.time(), "result": None, "error": None}
+        with self._lock:
+            self._jobs[jid] = job
+
+        def run():
+            try:
+                job["result"] = fn(*args, **kwargs)
+                job["state"] = "done"
+            except BaseException as e:            # SystemExit from failed verification included
+                job["error"] = f"{type(e).__name__}: {e}"
+                job["trace"] = traceback.format_exc(limit=5)
+                job["state"] = "failed"
+            job["elapsed"] = round(time.time() - job["started"], 1)
+
+        threading.Thread(target=run, daemon=True).start()
+        return jid
+
+    def status(self, jid: str) -> dict:
+        if jid not in self._jobs:
+            raise KeyError(f"no job {jid!r}")
+        j = dict(self._jobs[jid])
+        if j["state"] == "running":
+            j["elapsed"] = round(time.time() - j["started"], 1)
+        j.pop("started", None)
+        return j
+
+    def all(self) -> list:
+        return [self.status(j) for j in self._jobs]
+
+
+# ------------------------------------------------------------------------------- project
+
+class Project:
+    def __init__(self, out: str):
+        self.out = os.path.abspath(os.path.expanduser(out))
+        self.work = os.path.join(self.out, "_trabajo")
+        self.meta_path = os.path.join(self.work, "project.json")
+        self.clips_path = os.path.join(self.work, "clips.json")
+        self._words = None
+        self._words_mtime = None
+
+    # ---- setup
+    @classmethod
+    def open(cls, out: str, src: str | None = None, layout: str | None = None) -> "Project":
+        p = cls(out)
+        os.makedirs(p.work, exist_ok=True)
+        meta = p.meta()
+        if src:
+            src = os.path.abspath(os.path.expanduser(src))
+            if not os.path.exists(src):
+                raise FileNotFoundError(src)
+            meta["src"] = src
+        if layout:
+            meta["layout"] = os.path.abspath(os.path.expanduser(layout))
+        if not meta.get("src"):
+            raise ValueError("new project: pass the VOD path (src)")
+        json.dump(meta, open(p.meta_path, "w"), ensure_ascii=False, indent=1)
+        if not os.path.exists(p.clips_path):
+            p.save_clips({"src": meta["src"], "mic_wav": p.mic_wav, "words": p.words_path, "clips": []})
+        return p
+
+    def meta(self) -> dict:
+        return json.load(open(self.meta_path)) if os.path.exists(self.meta_path) else {}
+
+    @property
+    def src(self) -> str:
+        return self.meta()["src"]
+
+    @property
+    def layout(self) -> Layout:
+        return Layout.load(self.meta().get("layout"))
+
+    @property
+    def mic_wav(self) -> str:
+        return os.path.join(self.work, "mic.wav")
+
+    @property
+    def words_path(self) -> str:
+        return os.path.join(self.work, "words.json")
+
+    def vod_duration(self) -> float:
+        meta = self.meta()
+        if "duration" not in meta:
+            meta["duration"] = round(duration(self.src), 3)
+            json.dump(meta, open(self.meta_path, "w"), ensure_ascii=False, indent=1)
+        return meta["duration"]
+
+    # ---- transcript
+    def words(self) -> list:
+        if not os.path.exists(self.words_path):
+            raise FileNotFoundError("no transcript yet: run transcribe first")
+        m = os.path.getmtime(self.words_path)
+        if self._words is None or m != self._words_mtime:
+            self._words, self._words_mtime = json.load(open(self.words_path)), m
+        return self._words
+
+    # ---- clips
+    def clips(self) -> dict:
+        return json.load(open(self.clips_path))
+
+    def save_clips(self, cfg: dict) -> None:
+        tmp = self.clips_path + ".tmp"
+        json.dump(cfg, open(tmp, "w"), ensure_ascii=False, indent=1)
+        os.replace(tmp, self.clips_path)
+
+    def clip_summary(self, cfg: dict | None = None) -> list:
+        from .vertical import output_names
+        cfg = cfg or self.clips()
+        words = self.words() if os.path.exists(self.words_path) else []
+        out = []
+        for c, name in zip(cfg["clips"], output_names(cfg["clips"])):
+            segs = tighten(c["segs"], words, c.get("keep", []), c.get("sub_from", 0)) if words else c["segs"]
+            path = os.path.join(self.out, name)
+            out.append({"id": c["id"], "title": c.get("title") or c.get("name"), "kind": c.get("kind", "clip"),
+                        "file": name, "rendered": os.path.exists(path), "n_segs": len(c["segs"]),
+                        "duration_estimate": round(sum(b - a for a, b in segs), 1)})
+        return out
+
+    # ---- looking at the video
+    def frame(self, t: float, width: int = 960) -> str:
+        """JPEG still of the VOD at time t (seconds)."""
+        d = os.path.join(self.work, "frames")
+        os.makedirs(d, exist_ok=True)
+        path = os.path.join(d, f"frame_{t:.2f}_{width}.jpg")
+        if not os.path.exists(path):
+            ffmpeg("-ss", f"{t:.3f}", "-i", self.src, "-frames:v", "1", "-vf", f"scale={width}:-2", "-q:v", "4", path)
+        return path
+
+    def contact_sheet(self, t0: float, t1: float, n: int = 6, cols: int = 3, width: int = 480) -> str:
+        """n evenly spaced stills between t0 and t1 tiled into one JPEG (a cheap preview of a range)."""
+        if t1 <= t0:
+            raise ValueError("t1 must be after t0")
+        n = max(2, min(n, 12))
+        times = [t0 + (t1 - t0) * (i + 0.5) / n for i in range(n)]
+        stills = [self.frame(t, width) for t in times]
+        d = os.path.join(self.work, "frames")
+        path = os.path.join(d, f"sheet_{t0:.1f}_{t1:.1f}_{n}.jpg")
+        if not os.path.exists(path):
+            rows = (n + cols - 1) // cols
+            args = []
+            for st in stills:
+                args += ["-i", st]
+            fc = "".join(f"[{i}:v]" for i in range(n)) + f"concat=n={n}:v=1:a=0,tile={cols}x{rows}:padding=4"
+            ffmpeg(*args, "-filter_complex", fc, "-frames:v", "1", "-q:v", "4", path)
+        return path
+
+    # ---- long operations (called inside jobs)
+    def transcribe(self, model: str = "small", language: str = "es") -> dict:
+        from .transcribe import transcribe
+        out = transcribe(self.src, self.work, self.layout.audio_mic_track, model, language)
+        return {"words": out, "n_words": len(json.load(open(out)))}
+
+    def render(self, clip_id: str) -> dict:
+        from .vertical import is_compilation, output_names, render_clip, chronology_problems
+        from .verify import verify
+        cfg = self.clips()
+        names = dict(zip([c["id"] for c in cfg["clips"]], output_names(cfg["clips"])))
+        clip = find_clip(cfg, clip_id)
+        warnings = chronology_problems(clip["segs"]) if is_compilation(clip) else []
+        faces = {}
+        fp = os.path.join(self.work, "faces.json")
+        if os.path.exists(fp):
+            faces = {float(k): v for k, v in json.load(open(fp)).items()}
+        path = render_clip(self.src, clip, self.words(), self.mic_wav, os.path.join(self.out, names[clip_id]),
+                           self.layout, faces, self.work)
+        rep = verify(path)
+        return {"file": path, "ok": rep.ok, "video_s": round(rep.video, 2), "audio_s": round(rep.audio, 2),
+                "problems": rep.problems, "warnings": warnings}
