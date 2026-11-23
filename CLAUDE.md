@@ -28,8 +28,9 @@ Hoy el modo es *streamer*; después vendrán vlog, podcast y tutorial (ver `docs
   (DTD válido, misma estructura que el de legacy, abierto en Final Cut por el autor). Falta `summary plan`
   con un spec real. Siguiente salida: otros editores (Premiere/Resolve), ver `docs/ROADMAP.md` §4.
 - **Servidor MCP** (`streamcut mcp`, `streamcut/mcp_server.py` + lógica en `streamcut/project.py`): primera
-  versión probada por stdio sobre el VOD del día 6 (ver `docs/MCP.md`). En curso: modelo de timeline neutral +
-  exportador `xmeml` (Premiere/Resolve) y la skill editorial. Los diálogos del juego (`game_subs`) son
+  versión probada por stdio sobre el VOD del día 6 (ver `docs/MCP.md`). Hecho también: modelo de timeline neutral
+  (`summary/timeline_model.py`) + exportador `xmeml` para Premiere/Resolve (`summary export --format xmeml`;
+  validado con OpenTimelineIO, **falta probarlo en Premiere y Resolve**). En curso: la skill editorial. Los diálogos del juego (`game_subs`) son
   opcionales: solo se procesan si el clip los trae.
   Los clips de los streams 2026-11-08 a 2026-11-22 se hicieron con los scripts de `legacy/`.
 - `legacy/` tiene los **scripts que se usaron en producción** y que tienen más funciones. **No se

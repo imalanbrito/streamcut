@@ -68,6 +68,16 @@ def main(argv=None):
     sx.add_argument("--assets", required=True)
     sx.add_argument("--out", required=True)
     sx.add_argument("--name", default="Resumen (editable)")
+    se = ss.add_parser("export", help="editable project for an editor: fcpxml (Final Cut Pro, DaVinci Resolve) "
+                                      "or xmeml (Premiere Pro, DaVinci Resolve; captions as .srt)")
+    se.add_argument("plan")
+    se.add_argument("--format", choices=["fcpxml", "xmeml"], required=True)
+    se.add_argument("--spec", required=True)
+    se.add_argument("--words", required=True)
+    se.add_argument("--src", required=True)
+    se.add_argument("--assets", required=True)
+    se.add_argument("--out", required=True)
+    se.add_argument("--name", default="Resumen (editable)")
 
     a = p.parse_args(argv)
     layout = Layout.load(a.layout)
@@ -120,8 +130,11 @@ def main(argv=None):
         elif a.step == "render":
             from .summary.render import render
             render(a.plan, a.src, a.work, a.out, layout, a.assets, a.chapters, check=not a.no_verify)
-        elif a.step == "fcpxml":
+        elif a.step == "fcpxml" or (a.step == "export" and a.format == "fcpxml"):
             from .summary.fcpxml import export
+            export(a.plan, a.spec, a.words, a.src, a.assets, a.out, layout.audio_mix_track, a.name)
+        elif a.step == "export":
+            from .summary.xmeml import export
             export(a.plan, a.spec, a.words, a.src, a.assets, a.out, layout.audio_mix_track, a.name)
 
 

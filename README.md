@@ -32,7 +32,7 @@ modes on the same engine (roadmap §6).
 | Let an AI agent drive all of the above (MCP server: transcript search, frames, clips, renders) | `streamcut mcp` | see [docs/MCP.md](docs/MCP.md) |
 | Summary: resolve a spec (chapters + effects in stream time) into an edit decision list | `streamcut summary plan` | `plan.json` |
 | Summary: render 1920×1080/60 chapter by chapter and join | `streamcut summary render` | `summary.mp4` |
-| Summary: export as Final Cut Pro project (FCPXML 1.10) | `streamcut summary fcpxml` | `.fcpxml` + `media/` |
+| Summary: editable project — Final Cut Pro (FCPXML 1.10) or Premiere Pro / DaVinci Resolve (FCP7 XML + `.srt`) | `streamcut summary export --format fcpxml\|xmeml` | `.fcpxml` or `.xml` + `.srt`, and `media/` |
 
 ## Requirements
 

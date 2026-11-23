@@ -34,21 +34,20 @@ Original list:
 
 ## 4. More outputs: editable projects outside Final Cut
 Final Cut Pro is macOS only; the editable project must also work for people on Windows/Linux.
-Status: FCPXML 1.10 export verified on the 2026-11-22 VOD (DTD-valid, same structure as the
-legacy project: 68 VOD pieces, 19 transitions with whoosh, captions, titles, SFX lanes, markers).
+Status: FCPXML 1.10 verified on the 2026-11-22 VOD and opened in Final Cut Pro by the author.
 
-1. **Neutral timeline model** (`summary/timeline_model.py`): one object built from the plan + spec,
-   in output frames — VOD pieces, inserts, transitions, mix audio, SFX (lane, volume, trim),
-   captions, titles (sticker / card), chapter and to-do markers. `summary/fcpxml.py` becomes an
-   exporter of that model instead of reading the plan directly. Tests on the model, no media.
-2. **FCP7 XML (`xmeml`) exporter**: Premiere Pro (Windows and macOS) imports it, and so does
-   DaVinci Resolve. Highest value next format.
-3. **DaVinci Resolve**: check that the existing FCPXML imports as is (Resolve reads FCPXML on every
-   platform); otherwise use `xmeml`. Later, optionally, the Resolve scripting API for things XML
-   can't carry.
-4. **OpenTimelineIO** (`.otio`): evaluate the `opentimelineio` package as an optional dependency —
-   its adapters cover FCPXML, `xmeml`, EDL and more, but titles/effects support varies per adapter.
-5. CLI: `streamcut summary export --format fcpxml|xmeml|otio`.
+1. ✅ **Neutral timeline model** (`summary/timeline_model.py`): VOD pieces, inserts, transitions, SFX
+   (lane, level), captions (never across a scene change), titles, markers — in output frames, no media.
+   `summary/fcpxml.py` is now an exporter of it (byte-identical output before the caption fix).
+2. ✅ **FCP7 XML (`xmeml` v5) exporter** (`summary/xmeml.py`) + `.srt` captions, for Premiere Pro and
+   DaVinci Resolve. Checked with OpenTimelineIO's independent `fcp_xml` reader on the 2026-11-22 VOD
+   (same duration, 69 cuts + 19 transitions, 30 titles, 32 SFX, 14 media files found).
+   **Pending: import test in Premiere Pro and in DaVinci Resolve** (titles as FCP7 "Text" generators
+   may come in unstyled or not at all; the markers keep their text either way).
+3. **DaVinci Resolve**: check whether the FCPXML also imports as is.
+4. **OpenTimelineIO** (`.otio`): optional; note that `opentimelineio` 0.18.1 does not load on
+   Python 3.14 ("bad any cast"), so it cannot be a hard dependency yet.
+5. ✅ CLI: `streamcut summary export --format fcpxml|xmeml` (`summary fcpxml` kept as an alias).
 
 What does not travel well between editors: styled titles/stickers (export plain text titles, or a
 pre-rendered overlay track), zooms and the camera pop-up (markers today; per-editor transforms or a

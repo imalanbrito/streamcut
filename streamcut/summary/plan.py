@@ -55,7 +55,7 @@ def build(spec: dict, words: list, font: str = "Poppins") -> dict:
             items.append({"kind": "vod", "segs": segs, "trans": trans, "lead": bool(trans)})
             prev_end = segs[-1][1]
         # output timeline (each transition overlaps T seconds)
-        t, segmap = 0.0, []
+        t, segmap, seg_item = 0.0, [], []
         for i, it in enumerate(items):
             if it["trans"] and i > 0:
                 t -= T
@@ -63,6 +63,7 @@ def build(spec: dict, words: list, font: str = "Poppins") -> dict:
             for a, b in it["segs"]:
                 if it["kind"] == "vod":
                     segmap.append((a, b, t))
+                    seg_item.append(i)
                 t += b - a
         dur = round(t, 3)
 
@@ -86,17 +87,22 @@ def build(spec: dict, words: list, font: str = "Poppins") -> dict:
             prv = [(b, o + (b - a)) for a, b, o in segmap if 0 < x - b <= 1.2]
             return max(prv)[1] if prv else None
 
-        # subtitles
+        # subtitles: grouped per item (take), so the 0.4 s where two takes overlap in an xfade/J-cut
+        # never mixes words of both in one caption
         wout = []
         for w in words:
             s = m(w["s"])
             if s is None:
                 continue
             e = m(w["e"])
-            wout.append({"w": w["w"], "s": s, "e": e if (e is not None and e > s) else s + 0.3})
+            k = next(seg_item[j] for j, (a, b, o) in enumerate(segmap) if a - 1e-6 <= w["s"] <= b + 1e-6)
+            wout.append({"w": w["w"], "s": s, "e": e if (e is not None and e > s) else s + 0.3, "k": k})
         ass = [header(1920, 1080, _styles(font))]
         events = []
-        for c in chunk(sorted(wout, key=lambda x: x["s"]), max_words=4, max_chars=26):
+        groups = []
+        for k in sorted({x["k"] for x in wout}):
+            groups += chunk(sorted((x for x in wout if x["k"] == k), key=lambda x: x["s"]), max_words=4, max_chars=26)
+        for c in groups:
             toks = [re.sub(r"[.,;:]+$", "", x["w"]) for x in c]
             for i, x in enumerate(c):
                 s = x["s"]
