@@ -43,8 +43,13 @@ apuntando a otro ffmpeg (abre una terminal nueva o revisa `~/.zshrc`).
 
 ## 3. Modelo de Whisper
 
-`transcribe` descarga `small` de Hugging Face la primera vez. Para usar el modelo local:
-`--model ~/Desktop/Streams/_herramientas/"modelo whisper"/modelo`.
+`transcribe` descarga `small` de Hugging Face la primera vez. Para usar un modelo local, pasa
+`--model` con una carpeta que tenga **juntos** `model.bin`, `config.json`, `tokenizer.json` y
+`vocabulary.txt` (si falta `tokenizer.json`, faster-whisper intenta bajarlo de internet). En
+`~/Desktop/Streams/_herramientas/modelo whisper/` el tokenizer y el vocabulario están un nivel arriba
+de `modelo/`: cópialos dentro de `modelo/` y usa esa carpeta.
+
+Con `small` en int8 (CPU, M-series) un VOD de 2 h 45 min tarda ~10 min, en bloques de 15 min.
 
 ## 4. Flujo de un stream nuevo
 

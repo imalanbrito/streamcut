@@ -144,3 +144,27 @@ def test_wav_levels_do_not_drift_across_cuts(tmp_path):
     assert len(lv) == 8                              # ceil(2.0 / 0.25)
     loud = [i for i, v in enumerate(lv) if v > -20]
     assert loud == [4, 5, 6, 7]                      # output 1.0-2.0 s, no drift
+
+
+# --- transcription blocks ---------------------------------------------------------------------------
+
+def test_transcription_chunks_cover_the_audio_with_overlap():
+    from streamcut.transcribe import chunks
+    c = chunks(2000, 900, 2)
+    assert c == [(0.0, 902.0, 0.0, 900.0), (898.0, 1802.0, 900.0, 1800.0), (1798.0, 2000, 1800.0, 2000)]
+    assert chunks(0) == []
+
+
+def test_keep_word_assigns_each_word_to_one_block():
+    from streamcut.transcribe import chunks, keep_word
+    for t in (0, 899.99, 900, 1799.5, 1800, 1999):
+        owners = [c for c in chunks(2000, 900, 2) if keep_word(t, c[2], c[3])]
+        assert len(owners) == 1 and owners[0][0] <= t < owners[0][1]
+
+
+def test_drop_overlap_between_blocks():
+    from streamcut.transcribe import drop_overlap
+    kept = [{"w": "hola", "s": 899.5, "e": 899.95}]
+    new = [{"w": "hola", "s": 899.52, "e": 899.96}, {"w": "gente", "s": 900.1, "e": 900.4}]
+    assert [w["w"] for w in drop_overlap(kept, new)] == ["gente"]
+    assert drop_overlap([], new) == new

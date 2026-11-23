@@ -23,7 +23,9 @@ Hoy el modo es *streamer*; después vendrán vlog, podcast y tutorial (ver `docs
 - `streamcut/` es la **v0.2** (rama `v0.2`): clips y compilados corren de punta a punta con el CLI sobre
   el VOD del día 6 y coinciden con lo entregado con legacy (duraciones ±0.02 s, cortes, subtítulos,
   encuadre). Prueba en `~/Desktop/Streams/Clips/2026-11-22 GTA VI dia 6 (1000 seguidores)/_prueba streamcut v0.2/`.
-  **Aún sin probar en video real:** `summary render`/`fcpxml` y `transcribe` (se usó el `words_fixed.json` de legacy).
+  También probados sobre ese VOD: `summary render` (con el EDL de legacy convertido; 276.02 s, igual
+  cuadro por cuadro) y `transcribe` (9 min 40 s, tiempos alineados con legacy). **Falta probar `summary
+  fcpxml`** y `summary plan` con un spec real.
   Los clips de los streams 2026-11-08 a 2026-11-22 se hicieron con los scripts de `legacy/`.
 - `legacy/` tiene los **scripts que se usaron en producción** y que tienen más funciones. **No se
   importan**: son la referencia para portar funciones al paquete (ver `legacy/README.md`). Cuando portes
