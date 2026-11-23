@@ -38,3 +38,25 @@ def test_plan_transition_and_effects():
     assert abs(ch["dur"] - (2 + 2 - plan["T"])) < 1e-6  # transition overlaps T seconds
     assert ch["fx"]["sfx"][0][1] == "coin"
     assert ch["fx"]["cam"][0][0] >= ch["items"][1]["out_start"] + plan["T"]   # no camera pop during the xfade
+
+
+def test_tighten_merges_touching_segments():
+    segs = tighten([[9, 10.5], [10.55, 16]], W, keep=[0, 1])
+    assert segs == [[9, 16]]
+
+
+def test_tighten_non_chronological_segments_not_merged():
+    # A clip that jumps back in the VOD: the second segment starts before the first one ends.
+    # The old check (a - prev_end < 0.15) swallowed it and a 60 s clip came out 4.5 s long.
+    segs = tighten([[100, 160], [9, 16]], W, keep=[0])
+    assert segs[0] == [100, 160]
+    assert len(segs) == 3                     # [100,160] + two speech pieces of [9,16]
+    assert all(a < 20 and b <= 16 for a, b in segs[1:])
+    total = sum(b - a for a, b in segs)
+    assert total > 60
+
+
+def test_tighten_keeps_order_of_segments():
+    segs = tighten([[50, 55], [20, 25], [9, 16]], W, keep=[0, 1])
+    assert segs[0] == [50, 55] and segs[1] == [20, 25]
+    assert all(s[0] >= 9 for s in segs[2:])

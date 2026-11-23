@@ -28,9 +28,11 @@ def tighten(segs, words, keep=(), sub_from=0.0, pad_in=0.12, pad_out=0.22, max_g
             s0, e0 = max(a, g[0]["s"] - pad_in), min(b, g[-1]["e"] + pad_out)
             if e0 - s0 > 0.25:
                 out.append([round(s0, 3), round(e0, 3)])
+    # Merge pieces that end up touching. Only merge forward in time: segments may be
+    # non-chronological (compilations, clips that jump back), and `a < prev_end` must not merge.
     merged = []
     for a, b in out:
-        if merged and a - merged[-1][1] < 0.15:
+        if merged and 0 <= a - merged[-1][1] < 0.15:
             merged[-1][1] = max(merged[-1][1], b)
         else:
             merged.append([a, b])
