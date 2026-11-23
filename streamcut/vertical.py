@@ -77,11 +77,12 @@ def _enable(blocks, names):
     return "+".join(p) if p else "0"
 
 
-_BAD_CHARS = re.compile(r'[/\\?*"<>|]')
+_BAD_CHARS = re.compile(r'[/\\?¿*"<>|]')
 
 
 def safe_title(title: str) -> str:
-    """Title -> file-name-safe text: ':' becomes ' - '; / \\ ? * " < > | are dropped."""
+    """Title -> file-name-safe text: ':' becomes ' - '; / \\ ? * " < > | are dropped, and so is the
+    Spanish opening '¿' (without its '?' it would be left unmatched: "¿Y los mil, bro")."""
     t = _BAD_CHARS.sub("", title.replace(":", " - "))
     t = re.sub(r"\s+", " ", t).strip()
     t = re.sub(r"(\s*-\s*){2,}", " - ", t)

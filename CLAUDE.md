@@ -55,7 +55,7 @@ Hoy el modo es *streamer*; después vendrán vlog, podcast y tutorial (ver `docs
    conserva la caja de la cámara, en esos tramos `G` → `S`) y `BLUR` en el resumen
    (`legacy/summary_render_v4.py`). Rangos en tiempo del VOD. Tests de la lógica de intersección.
 3. [x] **Salida con nombres finales**: cada clip se escribe como `NN - Título.mp4` (NN = orden con dos
-   dígitos; `:` → ` - `; quitar `/ \ ? * " < > |`). Compilados en `Compilados/Compilado N - Título.mp4`.
+   dígitos; `:` → ` - `; quitar `/ \ ? ¿ * " < > |`). Compilados en `Compilados/Compilado N - Título.mp4`.
    El campo `title` del clips JSON da el nombre; `id` queda solo como clave interna.
 4. [x] **Compilados en el CLI**: un clip con `"kind": "compilado"` y muchos `segs` en orden cronológico
    (validar el orden y avisar si no lo está). Respaldo: concatenar clips ya hechos (`concat_clips.py`).

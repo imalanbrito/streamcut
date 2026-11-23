@@ -29,7 +29,7 @@ recording.mp4 (OBS, multitrack audio)
 ```
 * `title` names the output file (`name` is accepted as an older alias); `id` is only an internal key
   (`--only`). Clips are written as `NN - Title.mp4`, NN = position among the clips (two digits,
-  override with `"n"`); `:` becomes ` - ` and `/ \ ? * " < > |` are dropped. Nothing is burned into
+  override with `"n"`); `:` becomes ` - ` and `/ \ ? ¿ * " < > |` are dropped (an unmatched `¿` would look odd). Nothing is burned into
   the video.
 * `kind: "compilado"`: many `segs` that should be in chronological order (a warning is printed if
   not). Written to `Compilados/Compilado N - Title.mp4`.

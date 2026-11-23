@@ -61,7 +61,9 @@ def test_summary_plan_carries_blur():
 
 def test_safe_title():
     assert safe_title("GTA VI: el tacón") == "GTA VI - el tacón"
-    assert safe_title('¿Qué? / "no" <sé> | *ya*\\') == "¿Qué no sé ya"
+    assert safe_title('¿Qué? / "no" <sé> | *ya*\\') == "Qué no sé ya"
+    assert safe_title("¿Y los mil espectadores, bro?") == "Y los mil espectadores, bro"
+    assert safe_title("¡Encesté!") == "¡Encesté!"
     assert safe_title("Caballero, podría ir al tacón por favor") == "Caballero, podría ir al tacón por favor"
     assert safe_title("Fin:") == "Fin"
     assert safe_title("???") == "Clip"
