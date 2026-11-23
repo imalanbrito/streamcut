@@ -6,8 +6,9 @@ the boss", "drop this clip") and an AI agent edits the stream using this engine.
 ## 1. Engine (this repo, v0.1) ✅
 Transcription, candidate moments, vertical clips, summary plan/render, FCPXML export.
 
-## 1.5 First working version (v0.2) — in progress
-The package has never run end to end on a real VOD; production clips were made with `legacy/`.
+## 1.5 First working version (v0.2) ✅
+Clips and compilations run end to end from the CLI on a real VOD and match the legacy output.
+Still untested on real media: `summary render` / `fcpxml` and `transcribe`.
 * Fix `tighten` merge for non-chronological segments (`0 <= a - prev_end < 0.15`) + test
 * Port `blur_ranges` (clips) and `BLUR` (summary)
 * Final file names `NN - Title.mp4`, `Compilados/`; title never burned into the video by default

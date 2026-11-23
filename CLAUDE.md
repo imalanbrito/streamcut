@@ -20,9 +20,11 @@ Hoy el modo es *streamer*; después vendrán vlog, podcast y tutorial (ver `docs
 
 ## Estado actual (léelo) — actualizado 2026-11-22
 
-- `streamcut/` es la **v0.1**: transcripción, candidatos, clips verticales, resumen y FCPXML básicos.
-  **Ojo: el paquete nunca se ha corrido de punta a punta sobre un VOD real.** Los clips de los streams
-  2026-11-08 a 2026-11-22 (días 1–6 de GTA VI) se hicieron con los scripts de `legacy/`.
+- `streamcut/` es la **v0.2** (rama `v0.2`): clips y compilados corren de punta a punta con el CLI sobre
+  el VOD del día 6 y coinciden con lo entregado con legacy (duraciones ±0.02 s, cortes, subtítulos,
+  encuadre). Prueba en `~/Desktop/Streams/Clips/2026-11-22 GTA VI dia 6 (1000 seguidores)/_prueba streamcut v0.2/`.
+  **Aún sin probar en video real:** `summary render`/`fcpxml` y `transcribe` (se usó el `words_fixed.json` de legacy).
+  Los clips de los streams 2026-11-08 a 2026-11-22 se hicieron con los scripts de `legacy/`.
 - `legacy/` tiene los **scripts que se usaron en producción** y que tienen más funciones. **No se
   importan**: son la referencia para portar funciones al paquete (ver `legacy/README.md`). Cuando portes
   algo, conserva el comportamiento y agrega tests.
@@ -31,25 +33,27 @@ Hoy el modo es *streamer*; después vendrán vlog, podcast y tutorial (ver `docs
 
 ## v0.2 — primera versión funcional (checklist, en este orden)
 
-1. [ ] **Bug de `tighten` (`streamcut/timeline.py`)**: la fusión final usa `a - merged[-1][1] < 0.15`,
+1. [x] **Bug de `tighten` (`streamcut/timeline.py`)**: la fusión final usa `a - merged[-1][1] < 0.15`,
    que también es verdadero cuando `a` es *anterior* al final del segmento previo (segmentos no
    cronológicos, p. ej. un compilado o un clip que vuelve atrás). Resultado real: un clip de 60 s salió de
    4.5 s. Arreglo ya probado en producción: fusionar solo si `0 <= a - prev_end < 0.15`. Agregar test con
    segmentos no cronológicos (`legacy/vertical_clip_mc8.py` ya lo tiene corregido).
-2. [ ] **Censura `blur_ranges`** en clips (portar de `legacy/vertical_clip_mc8.py`: desenfoca el juego,
+2. [x] **Censura `blur_ranges`** en clips (portar de `legacy/vertical_clip_mc8.py`: desenfoca el juego,
    conserva la caja de la cámara, en esos tramos `G` → `S`) y `BLUR` en el resumen
    (`legacy/summary_render_v4.py`). Rangos en tiempo del VOD. Tests de la lógica de intersección.
-3. [ ] **Salida con nombres finales**: cada clip se escribe como `NN - Título.mp4` (NN = orden con dos
+3. [x] **Salida con nombres finales**: cada clip se escribe como `NN - Título.mp4` (NN = orden con dos
    dígitos; `:` → ` - `; quitar `/ \ ? * " < > |`). Compilados en `Compilados/Compilado N - Título.mp4`.
    El campo `title` del clips JSON da el nombre; `id` queda solo como clave interna.
-4. [ ] **Compilados en el CLI**: un clip con `"kind": "compilado"` y muchos `segs` en orden cronológico
+4. [x] **Compilados en el CLI**: un clip con `"kind": "compilado"` y muchos `segs` en orden cronológico
    (validar el orden y avisar si no lo está). Respaldo: concatenar clips ya hechos (`concat_clips.py`).
-5. [ ] **Comando `verify`** (regla 9 abajo): duraciones v/a, `silencedetect`, decodificación completa
+5. [x] **Comando `verify`** (regla 9 abajo): duraciones v/a, `silencedetect`, decodificación completa
    (`ffmpeg -v error -f null -`). Que `clips` lo corra al final de cada render y falle en voz alta.
-6. [ ] **Prueba de punta a punta** con el VOD del día 6 (`2026-11-22 14-55-53`, carpeta
+6. [x] **Prueba de punta a punta** con el VOD del día 6 (`2026-11-22 14-55-53`, carpeta
    `~/Desktop/Streams/Clips/2026-11-22 GTA VI dia 6 (1000 seguidores)` tiene lo que se entregó con
    legacy). Comparar duración, cortes y subtítulos de 2–3 clips. Diferencias = bugs del port.
-7. [ ] **Instalación en la Mac del autor** documentada y probada (venv, ffmpeg con libass, Poppins).
+7. [x] **Instalación en la Mac del autor** documentada y probada (venv, ffmpeg con libass, Poppins):
+   `docs/INSTALL-macOS.md`, `streamcut doctor`. Homebrew: `ffmpeg-full` (el `ffmpeg` normal no trae libass)
+   con `/opt/homebrew/opt/ffmpeg-full/bin` primero en el `PATH`; perfil de OBS `examples/layout.2026-11-17.json`.
    En su Mac no hay límite de tiempo por comando: no hace falta partir clips largos en partes
    (eso era una limitación del entorno remoto donde se hicieron los legacy).
 
@@ -62,10 +66,12 @@ humano o de Claude escribiendo el clips JSON), MCP, GUI.
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[faces,dev]"          # faces = opencv-python-headless<5 (necesita CascadeClassifier)
 pytest -q                              # tests (rápidos, sin media)
-streamcut --help                       # CLI: transcribe | candidates | faces | clips | summary plan/render/fcpxml
+streamcut doctor                       # revisa ffmpeg (libass, libx264) y la fuente
+streamcut --help                       # CLI: transcribe | candidates | faces | clips | verify | concat | doctor | summary plan/render/fcpxml
 ```
 
-Requisitos de sistema: **ffmpeg con libass y libx264**, fuente **Poppins** instalada.
+Requisitos de sistema: **ffmpeg con libass y libx264** (macOS: `brew install ffmpeg-full`, keg-only → PATH),
+fuente **Poppins** (`brew install --cask font-poppins`). Ver `docs/INSTALL-macOS.md`.
 
 ## Arquitectura y conceptos
 
@@ -98,10 +104,12 @@ Requisitos de sistema: **ffmpeg con libass y libx264**, fuente **Poppins** insta
    lipsync se desfasa acumulativamente.
 3. **`xfade` con demuxers separados** para video y audio (si no, OOM en máquinas de 4 GB).
 4. Inserts (meme, etc.): `setpts=PTS-STARTPTS` / `asetpts=PTS-STARTPTS`; nunca `-shortest` con `loudnorm`.
+   En ffmpeg ≥ 7 `loudnorm` corre los timestamps ~0.1 s (audio retrasado): siempre `asetpts=N/SR/TB` después.
 5. **Subtítulos**: nunca dos a la vez (recortar el fin de cada uno al inicio del siguiente) y **agrupar
    por fragmento/ítem**, no solo por tiempo (en los J-cuts se mezclaban frases de dos tomas).
 6. Zooms y pop-ups **dentro de una sola toma**, nunca cruzando un corte o una transición.
-7. Compatibilidad **ffmpeg 4.4** (no existe la transición `zoomin`; usar `fadewhite`).
+7. Compatibilidad **ffmpeg 4.4 a 9.x** (no existe la transición `zoomin`; usar `fadewhite`). En ffmpeg ≥ 7
+   `-filter_complex_script` ya no existe: usar `media.filter_script_args`.
 8. **Transcribir por bloques de 15 min** (faster-whisper `small`, int8, `word_timestamps`, VAD, `language=es`):
    el archivo completo de 2 h se queda sin memoria. Pasar audio como numpy (evita problemas de `av`).
 9. **Verificar después de cada render**: duraciones de video y audio iguales (±1 frame) y

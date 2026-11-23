@@ -23,9 +23,19 @@ recording.mp4 (OBS, multitrack audio)
 ### clips.json
 ```json
 {"src": "...mp4", "mic_wav": "work/mic.wav", "words": "work/words.json", "faces": "work/faces.json",
- "clips": [{"id": "01", "name": "Title", "segs": [[a, b], ...], "keep": [0], "sub_from": 2836.0, "mode": "cam",
-            "layout": [[0, 2.6, "S"], [2.6, 5.1, "Z"]]}]}
+ "clips": [{"id": "01", "title": "Parte 2: el tacón", "segs": [[a, b], ...], "keep": [0], "sub_from": 2836.0,
+            "mode": "cam", "layout": [[0, 2.6, "S"], [2.6, 5.1, "Z"]], "blur_ranges": [[2515.0, 2526.0]]},
+           {"id": "K1", "kind": "compilado", "title": "Lo mejor del día", "segs": [[a, b], ...]}]}
 ```
+* `title` names the output file (`name` is accepted as an older alias); `id` is only an internal key
+  (`--only`). Clips are written as `NN - Title.mp4`, NN = position among the clips (two digits,
+  override with `"n"`); `:` becomes ` - ` and `/ \ ? * " < > |` are dropped. Nothing is burned into
+  the video.
+* `kind: "compilado"`: many `segs` that should be in chronological order (a warning is printed if
+  not). Written to `Compilados/Compilado N - Title.mp4`.
+* `blur_ranges` (VOD time): the game is blurred and the facecam (+`blur_pad`) stays sharp, only
+  during the overlap with each cut; while blurred, `G` blocks become `S` so the face is visible.
+  Ignored in camera mode.
 * `segs` are trimmed to speech automatically; indices in `keep` are left as they are (gameplay).
 * `sub_from` hides subtitles before that time (e.g. game music picked up by the mic).
 * `mode: "cam"` is for scenes where the whole frame is the camera.
@@ -48,12 +58,15 @@ recording.mp4 (OBS, multitrack audio)
 * Consecutive ranges more than `scene_gap` seconds apart get an `xfade` transition, a whoosh and a
   J-cut (the next scene's audio starts `lead` seconds early).
 * Zoom `rect` is in 1920×1080 output pixels.
+* `blur` (or `BLUR`): `[[a, b], ...]` in VOD time; the game is blurred, the facecam stays sharp.
 
 ### plan.json (EDL)
 Per chapter: `items` (pieces in order, transition type, J-cut flag, output start), `dur`, `fx`
 (`zoom`, `cam`, `sfx` in output time) and the full `ass` subtitle/sticker file.
 
 ## Rendering notes
+* Every render is verified (`streamcut/verify.py`): video and audio durations within one frame,
+  no `silencedetect=n=-45dB:d=0.6` silence, and a full error-free decode.
 * Vertical clips: stage 1 writes every segment as an exact-length intermediate (ultrafast x264 +
   PCM); stage 2 concatenates and builds the layout with overlays switched by `enable=between(t,…)`.
 * Summary: chapters are rendered independently, so a failure or a change only re-renders one

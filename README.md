@@ -25,7 +25,10 @@ modes on the same engine (roadmap §6).
 | Transcribe the mic-only OBS track (faster-whisper, word timestamps) | `streamcut transcribe` | `words.json`, `segments.txt` |
 | Rank loud reactions with the transcript around them | `streamcut candidates` | list of moments to pick from |
 | Face tracking for camera-only scenes | `streamcut faces` | `faces.json` |
-| Vertical clips 1080×1920 (split / game / face punch-in, auto-switched by mic level; word-highlight subtitles) | `streamcut clips` | `NN - name.mp4` |
+| Vertical clips 1080×1920 (split / game / face punch-in, auto-switched by mic level; word-highlight subtitles; optional blur censoring) and compilations, each verified after rendering | `streamcut clips` | `NN - Title.mp4`, `Compilados/Compilado N - Title.mp4` |
+| Check rendered files (A/V duration, silences, full decode) | `streamcut verify` | report, non-zero exit on failure |
+| Fallback compilation: join already rendered clips | `streamcut concat` | `.mp4` |
+| Check ffmpeg (libass, libx264) and the font | `streamcut doctor` | report |
 | Summary: resolve a spec (chapters + effects in stream time) into an edit decision list | `streamcut summary plan` | `plan.json` |
 | Summary: render 1920×1080/60 chapter by chapter and join | `streamcut summary render` | `summary.mp4` |
 | Summary: export as Final Cut Pro project (FCPXML 1.10) | `streamcut summary fcpxml` | `.fcpxml` + `media/` |
@@ -33,13 +36,16 @@ modes on the same engine (roadmap §6).
 ## Requirements
 
 * Python 3.10+
-* **ffmpeg** with libass and libx264 (`brew install ffmpeg` on macOS)
+* **ffmpeg** with libass and libx264. On macOS use `brew install ffmpeg-full` (the plain `ffmpeg`
+  formula has no libass) and put `/opt/homebrew/opt/ffmpeg-full/bin` first in `PATH` — see
+  [docs/INSTALL-macOS.md](docs/INSTALL-macOS.md). ffmpeg 4.4 through 9.x is supported.
 * Optional: `opencv-python-headless<5` for face tracking (`pip install -e ".[faces]"`)
-* Recommended: the **Poppins** font installed (subtitles and stickers use it; any font name works via the layout file)
+* Recommended: the **Poppins** font installed (`brew install --cask font-poppins`; any font name works via the layout file)
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[faces,dev]"
+streamcut doctor                             # should end with "all good"
 ```
 
 The first `transcribe` downloads the Whisper model (`small` by default) from Hugging Face. You can
@@ -57,7 +63,7 @@ streamcut --layout $L candidates --work work --top 25
 
 # 2. vertical clips: write a clips JSON (see examples/clips.example.json), then
 streamcut --layout $L faces  clips.json --out work/faces.json      # only if some clips are camera-only
-streamcut --layout $L clips  clips.json --out output/clips
+streamcut --layout $L clips  clips.json --out output/clips     # verifies every render
 
 # 3. horizontal summary: write a spec (see examples/summary.example.json), then
 streamcut --layout $L summary plan   summary.json --words work/words.json --out work/plan.json
@@ -83,6 +89,9 @@ to it first, so one layout works for 1080p and 1440p versions of the same OBS sc
 * `cam`: the facecam box in your scene.
 * `game_full` / `game_split`: what part of the game is shown in the vertical "game" and "split" views.
 * `audio_mic_track`: OBS track that only has your microphone (used for transcription and to detect reactions).
+* `zoom_y`: where the face punch-in (`Z`) sits inside the facecam box (0 = top, 1 = bottom).
+* `blur_pad`, `blur_clip`, `blur_summary`: censoring — pixels kept sharp around the facecam and blur strength.
+* One file per OBS scene: `examples/layout.2026-11-17.json` is the scene used since 2026-11-17.
 
 ## Hard-won details
 
@@ -98,7 +107,7 @@ These are encoded in the code; they are the reason clips stay in sync:
 
 ## Status
 
-Early, but used end to end on real streams. See [docs/ROADMAP.md](docs/ROADMAP.md) for the
+v0.2: clips and compilations run end to end from the CLI on a real VOD (2026-11-22). See [docs/ROADMAP.md](docs/ROADMAP.md) for the
 plan: an MCP server so AI agents can drive it, a web GUI, and a DaVinci Resolve adapter.
 
 ## License
