@@ -135,6 +135,16 @@ def export(plan_path: str, spec_path: str, words_path: str, src: str, assets: st
         return -(len(lanes) + 1)
 
     from .render import _sfx_path
+
+    def add_sfx(s, name, vol=0.5, trim=None):
+        p = _sfx_path(assets, name)
+        sfx_files[name] = (p, duration(p))
+        d = _fr(min(trim or sfx_files[name][1], sfx_files[name][1]))
+        db = 20 * math.log10(max(vol, 1e-3))
+        attach(s, f'<asset-clip ref="sfx_{name}" lane="{sfx_lane(s, s + d)}" offset="@OFF@" '
+                  f'name="SFX {escape(name)}" start="0s" duration="{_ft(max(d, 1))}" audioRole="effects">'
+                  f'<adjust-volume amount="{db:.1f}dB"/></asset-clip>')
+
     for e in spec.get("effects", []):
         t0 = e.get("t0", e.get("t"))
         s = snap(t0, True)
@@ -142,13 +152,7 @@ def export(plan_path: str, spec_path: str, words_path: str, src: str, assets: st
             continue
         kind = e["kind"]
         if kind == "sfx":
-            p = _sfx_path(assets, e["name"])
-            sfx_files[e["name"]] = (p, duration(p))
-            d = _fr(min(e.get("trim") or sfx_files[e["name"]][1], sfx_files[e["name"]][1]))
-            db = 20 * math.log10(max(e.get("vol", 0.5), 1e-3))
-            attach(s, f'<asset-clip ref="sfx_{e["name"]}" lane="{sfx_lane(s, s + d)}" offset="@OFF@" '
-                      f'name="SFX {escape(e["name"])}" start="0s" duration="{_ft(max(d, 1))}" audioRole="effects">'
-                      f'<adjust-volume amount="{db:.1f}dB"/></asset-clip>')
+            add_sfx(s, e["name"], e.get("vol", 0.5), e.get("trim"))
         elif kind in ("sticker", "card"):
             end = snap(e["t1"], False) or (s + _fr(e["t1"] - t0))
             end = end if end > s else s + _fr(1.5)
@@ -170,8 +174,16 @@ def export(plan_path: str, spec_path: str, words_path: str, src: str, assets: st
             attach(min(s, total - 1), f'<marker start="@OFF@" duration="1/60s" value="{escape(e["text"])}" completed="0"/>')
     for tl, title in chapter_marks:
         attach(tl, f'<chapter-marker start="@OFF@" duration="1/60s" value="{escape(title)}" posterOffset="0s"/>')
+    # the rendered summary plays a whoosh 0.15 s before every transition: same here
+    whoosh = spec.get("whoosh", "whoosh")
+    try:
+        _sfx_path(assets, whoosh)
+    except FileNotFoundError:
+        whoosh = None
     for tl in trans_at:
         attach(tl, '<marker start="@OFF@" duration="1/60s" value="TRANSICIÓN + whoosh"/>')
+        if whoosh:
+            add_sfx(max(tl - _fr(0.15), 0), whoosh)
 
     # ---------------- resources
     res = [

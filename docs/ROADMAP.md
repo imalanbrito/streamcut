@@ -28,10 +28,29 @@ Expose the engine as tools so any MCP client (Claude Desktop, Claude Code, other
 * Chat panel for instructions to the agent; every change is a diff on `clips.json` / the summary spec
 * Previews of each clip and chapter, approve/reject
 
-## 4. More outputs
-* DaVinci Resolve adapter through its scripting API (Resolve Studio)
-* Premiere / generic XML export
-* Voice-over and drawings: insert user-provided `vo_*.wav` / `dib_*.png` at to-do markers
+## 4. More outputs: editable projects outside Final Cut
+Final Cut Pro is macOS only; the editable project must also work for people on Windows/Linux.
+Status: FCPXML 1.10 export verified on the 2026-11-22 VOD (DTD-valid, same structure as the
+legacy project: 68 VOD pieces, 19 transitions with whoosh, captions, titles, SFX lanes, markers).
+
+1. **Neutral timeline model** (`summary/timeline_model.py`): one object built from the plan + spec,
+   in output frames — VOD pieces, inserts, transitions, mix audio, SFX (lane, volume, trim),
+   captions, titles (sticker / card), chapter and to-do markers. `summary/fcpxml.py` becomes an
+   exporter of that model instead of reading the plan directly. Tests on the model, no media.
+2. **FCP7 XML (`xmeml`) exporter**: Premiere Pro (Windows and macOS) imports it, and so does
+   DaVinci Resolve. Highest value next format.
+3. **DaVinci Resolve**: check that the existing FCPXML imports as is (Resolve reads FCPXML on every
+   platform); otherwise use `xmeml`. Later, optionally, the Resolve scripting API for things XML
+   can't carry.
+4. **OpenTimelineIO** (`.otio`): evaluate the `opentimelineio` package as an optional dependency —
+   its adapters cover FCPXML, `xmeml`, EDL and more, but titles/effects support varies per adapter.
+5. CLI: `streamcut summary export --format fcpxml|xmeml|otio`.
+
+What does not travel well between editors: styled titles/stickers (export plain text titles, or a
+pre-rendered overlay track), zooms and the camera pop-up (markers today; per-editor transforms or a
+pre-rendered layer later). Each exporter needs an import test in the real application.
+
+Also: voice-over and drawings — insert user-provided `vo_*.wav` / `dib_*.png` at to-do markers.
 
 ## 5. Smarter editing
 * Vision model to place zooms on faces/characters (today zoom rectangles are manual)
