@@ -27,6 +27,10 @@ Original list:
 * `plan_summary(spec)`, `render_chapter(id)`, `export_fcpxml()`
 * `preview(t0, t1)` → low-res render for fast feedback
 
+## 2.5 Editorial skill ✅
+`skills/streamcut-editor/SKILL.md`: workflow with the MCP tools, the channel's editorial criteria,
+titles and safety rules. Next: learn from approved/rejected proposals (§5).
+
 ## 3. Web GUI
 * Timeline with transcript, mic loudness and candidate markers
 * Chat panel for instructions to the agent; every change is a diff on `clips.json` / the summary spec

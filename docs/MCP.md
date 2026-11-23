@@ -67,3 +67,15 @@ The server instructions carry the workflow and the editorial criteria for clips.
 The agent calls `open_project`, `transcribe`, polls `job_status`, reads `candidates` and
 `search_transcript`, checks moments with `preview_range`, writes clips with `add_clip` and renders
 them with `render_clip`.
+
+## Editorial skill
+
+`skills/streamcut-editor/SKILL.md` teaches the agent how to edit with these tools: the workflow
+(map the stream, propose, then render), what makes a clip work on this channel, titles, and the
+safety rules (blur nudity, no chat users' names, avoid copyrighted music).
+
+- **Claude Code**: copy or link the folder into `~/.claude/skills/` (all projects) or
+  `<project>/.claude/skills/` (one project):
+  `ln -s "$PWD/skills/streamcut-editor" ~/.claude/skills/streamcut-editor`
+- **Claude Desktop / claude.ai**: zip the `streamcut-editor` folder and upload it in
+  Settings → Capabilities → Skills.

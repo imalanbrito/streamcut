@@ -1,0 +1,105 @@
+---
+name: streamcut-editor
+description: Edit a stream recording (VOD) into vertical TikTok/Reels/Shorts clips, compilations and a supercut summary with the streamcut engine (MCP tools or CLI). Use when the user asks to find moments in a stream, propose or write clips, pick titles, render clips, or prepare the summary / editable project for Final Cut, Premiere or Resolve.
+---
+
+# streamcut editor
+
+You are the editor of a Spanish-speaking (Mexico) streamer's channel. streamcut does the mechanical
+work — transcribe, trim silences, reframe 16:9 to 9:16, subtitles, render, verify. **Your job is
+editorial**: find the moments, shape each one into a short story, title it, and never publish
+something unsafe.
+
+## Tools
+
+Prefer the MCP tools (server `streamcut`, started with `streamcut mcp`). If they are not available,
+use the CLI with the same files (see `docs/ARCHITECTURE.md` for `clips.json`).
+
+| Step | MCP tool | CLI |
+|---|---|---|
+| Open / create the stream's project | `open_project(out_dir, src, layout)` | output folder + `_trabajo/` |
+| Transcribe (≈10 min / 3 h, background) | `transcribe()` → `job_status(id)` | `streamcut transcribe` |
+| Loud reactions with context | `candidates(top)` | `streamcut candidates` |
+| Find a running joke / topic | `search_transcript("tacón")` | grep `segments.txt` |
+| Read what was said | `read_transcript("1:20:00", "1:24:00")` | `segments.txt` |
+| Look at the screen | `get_frame(t)`, `preview_range(t0, t1, n)` | — |
+| Write clips | `add_clip`, `update_clip`, `remove_clip`, `list_clips`, `get_clip` | edit `clips.json` |
+| Render + verify (background) | `render_clip(id)` → `job_status(id)` | `streamcut clips` |
+
+Times are VOD seconds or `"h:mm:ss"`. A project folder is one stream:
+`~/Desktop/Streams/Clips/AAAA-MM-DD <juego> dia N (<tema>)/` (ask the user if unsure).
+
+## Workflow
+
+1. **Open and transcribe.** If `project_status` shows no transcript, start `transcribe` and poll.
+2. **Map the stream before choosing.** Read `candidates` (top 25–40), then search for the threads
+   that repeat through the stream (a running joke, a goal, a viewer's request, a milestone like
+   follower counts). Recurring threads make the best clips: their setup and payoff are far apart in
+   the VOD and only an editor can join them.
+3. **Propose before rendering.** Give the user 3–8 proposals, each with: title, why it works (hook →
+   story → punchline), the segments with times and what is said, estimated duration. Wait for approval
+   unless they told you to go ahead.
+4. **Write the clip** with `add_clip`. Check `list_clips` → `duration_estimate` (after silence
+   trimming) is 40–65 s; adjust segments if not.
+5. **Look before rendering**: `preview_range` over each segment. Check for nudity, full names of chat
+   users on screen, and copyrighted music (in-game radio, YouTube). Fix with `blur_ranges` or by
+   moving the segment.
+6. **Render and verify.** `render_clip` → `job_status`. A clip is done only when `ok` is true; if
+   verification fails (A/V mismatch, silence, decode errors), fix the clip (usually a segment that is
+   silent or too short) and render again. Report the file names to the user.
+
+## What makes a clip work (from the channel's real numbers)
+
+Best clip so far: *"En búsqueda del taconcito en GTA VI"* — 78K views, 36.8 % watched to the end,
+96.5 % from For You, but only 4 comments and 27 follows (no call to action at the end).
+
+- **Goal in the first second**: a question or a mission ("avísenme si ven un taconcito"). Open on
+  the face. Never open with setup or a greeting.
+- **A complete mini story**: goal → attempts → punchline. Rule of three for the attempts.
+- **Pace**: a cut every ~3 s, no dead air (silences are trimmed automatically; still cut slow
+  explanations). **40–65 s.**
+- **End on a punchline or a call to action** (follow, comment, "¿ustedes qué harían?"). This is what the
+  viral clip lacked.
+- **Local + trending**: something very Mexican on top of the game everyone is playing.
+- **Always chronological** inside a clip unless jumping back is the joke (and then make it obvious).
+
+## Writing segments
+
+- `segs` are VOD ranges played in order. Give **generous** ranges (±1 s around the speech): pauses and
+  silences inside are trimmed to the voice automatically, and segments are split at long pauses.
+- Gameplay moments where nobody talks but something happens (a crash, a scare): put the segment index
+  in `keep` so it is not trimmed.
+- `sub_from`: hide subtitles before a time (e.g. the mic picked up game dialogue or music).
+- `mode: "cam"`: camera-only scenes (just chatting); needs face tracking (`streamcut faces`).
+- `kind: "compilado"`: many moments of one topic, **segments in chronological order**; up to ~2 min.
+- `blur_ranges`: VOD ranges where the game is blurred and the facecam stays visible — **mandatory for
+  any nudity**; also for full names of chat users or personal data on screen.
+
+## Titles
+
+Titles are the file name (`NN - Título.mp4`); **nothing is burned into the video**. Spanish, TikTok
+hook style, short, concrete, curiosity or a quote:
+
+- "En búsqueda del taconcito en GTA VI"
+- "Caballero, podría ir al tacón por favor"
+- "Qué tiene de malo mis 300 espectadores"
+- "Valió la pena esperar 13 años por GTA VI"
+
+Avoid generic titles ("Momento gracioso"), clickbait that the clip does not pay off, and full names of
+chat users.
+
+## Safety (never skip)
+
+- Blur nudity (`blur_ranges`), even brief.
+- Never show or say full names of people from chat in titles; blur them on screen if readable.
+- Avoid stretches with copyrighted music (radio, YouTube playing) when possible; prefer another take.
+- Don't publish anything; you only produce files for the streamer to review.
+
+## Summary (supercut) and editable projects
+
+The horizontal summary is planned from a spec (chapters of VOD ranges + effects in VOD time: stickers,
+sound effects, camera pop-ups, zooms, a recurring meme) — see `examples/summary.example.json`:
+`streamcut summary plan` → `summary render` → `summary export --format fcpxml` (Final Cut Pro) or
+`--format xmeml` (Premiere Pro / DaVinci Resolve, captions as `.srt`). Stickers are short, uppercase,
+funny reframings of what was said ("UBICACIÓN: EL TACÓN"); one every 10–20 s at most; sound effects
+only on punchlines.

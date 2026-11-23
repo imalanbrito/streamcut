@@ -30,7 +30,8 @@ Hoy el modo es *streamer*; después vendrán vlog, podcast y tutorial (ver `docs
 - **Servidor MCP** (`streamcut mcp`, `streamcut/mcp_server.py` + lógica en `streamcut/project.py`): primera
   versión probada por stdio sobre el VOD del día 6 (ver `docs/MCP.md`). Hecho también: modelo de timeline neutral
   (`summary/timeline_model.py`) + exportador `xmeml` para Premiere/Resolve (`summary export --format xmeml`;
-  validado con OpenTimelineIO, **falta probarlo en Premiere y Resolve**). En curso: la skill editorial. Los diálogos del juego (`game_subs`) son
+  validado con OpenTimelineIO, **falta probarlo en Premiere y Resolve**) y la skill editorial
+  `skills/streamcut-editor/SKILL.md` (criterio editorial + uso del MCP; instalación en `docs/MCP.md`). Los diálogos del juego (`game_subs`) son
   opcionales: solo se procesan si el clip los trae.
   Los clips de los streams 2026-11-08 a 2026-11-22 se hicieron con los scripts de `legacy/`.
 - `legacy/` tiene los **scripts que se usaron en producción** y que tienen más funciones. **No se
@@ -178,5 +179,5 @@ Clip con mejor resultado: *"En búsqueda del taconcito en GTA VI"* — 78K vista
 2. Perfiles de layout (`profiles/*.json`) y detección asistida de la caja de facecam.
 3. `streamcut/mcp_server.py`: ya existe (ver `docs/MCP.md`); faltan `plan_summary`, `render_chapter`,
    `export_fcpxml` y un `preview` en video.
-4. `skills/streamcut-editor/SKILL.md`: criterio editorial + cómo usar el CLI/MCP (cuando el CLI sea estable).
+4. `skills/streamcut-editor/SKILL.md`: ya existe; mantenerla al día cuando cambien herramientas o el criterio.
 5. GUI web (ver `docs/ROADMAP.md`).
