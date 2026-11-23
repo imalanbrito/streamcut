@@ -1,0 +1,109 @@
+{
+ "xfade": 0.4,
+ "lead": 0.35,
+ "max_gap": 0.7,
+ "scene_gap": 45,
+ "subtitle_y": 118,
+ "whoosh": "whoosh",
+ "inserts": {
+  "meme": {
+   "file": "meme.mp4",
+   "dur": 2.08
+  }
+ },
+ "chapters": [
+  {
+   "title": "Intro",
+   "ranges": [
+    [
+     150.5,
+     199.4
+    ],
+    [
+     285,
+     306
+    ],
+    [
+     391.9,
+     403.8
+    ]
+   ]
+  },
+  {
+   "title": "Boss",
+   "ranges": [
+    [
+     4318,
+     4340
+    ],
+    [
+     4405,
+     4418
+    ],
+    [
+     4430.5,
+     4437,
+     "keep"
+    ],
+    {
+     "insert": "meme"
+    },
+    {
+     "segs": [
+      [
+       4632.8,
+       4641.5
+      ],
+      [
+       4688.0,
+       4694.2
+      ]
+     ]
+    }
+   ]
+  }
+ ],
+ "effects": [
+  {
+   "kind": "sfx",
+   "t": 403.2,
+   "name": "coin",
+   "vol": 0.5
+  },
+  {
+   "kind": "sticker",
+   "t0": 403.0,
+   "t1": 405.0,
+   "text": "$ $ $"
+  },
+  {
+   "kind": "zoom",
+   "t0": 4432.0,
+   "t1": 4436.0,
+   "rect": [
+    288,
+    162,
+    1344,
+    756
+   ],
+   "label": "ZOOM al jefe"
+  },
+  {
+   "kind": "cam",
+   "t0": 4435.4,
+   "t1": 4437.0
+  },
+  {
+   "kind": "card",
+   "t0": 4634.6,
+   "t1": 4637.6,
+   "text": "(no tengo pruebas, pero tampoco dudas)"
+  }
+ ],
+ "todo_markers": [
+  {
+   "t": 4437.0,
+   "text": "VO: aquí va voz en off"
+  }
+ ]
+}

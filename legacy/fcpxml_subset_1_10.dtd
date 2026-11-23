@@ -1,0 +1,55 @@
+<!-- Subset of the official FCPXML 1.10 DTD (Apple), limited to the elements this project uses.
+     Content models keep Apple's element order; unused alternatives are dropped. -->
+<!ENTITY % time "CDATA">
+<!ENTITY % ao_attrs "lane CDATA #IMPLIED offset %time; #IMPLIED">
+<!ENTITY % clip_attrs "%ao_attrs; name CDATA #IMPLIED start %time; #IMPLIED duration %time; #REQUIRED enabled (0 | 1) '1'">
+<!ENTITY % clip_attrs_opt "%ao_attrs; name CDATA #IMPLIED start %time; #IMPLIED duration %time; #IMPLIED enabled (0 | 1) '1'">
+<!ENTITY % anchor_item "audio | video | title | caption | asset-clip">
+<!ENTITY % clip_item "audio | video | title | asset-clip">
+<!ENTITY % marker_item "(marker | chapter-marker)">
+
+<!ELEMENT fcpxml (resources?, library)>
+<!ATTLIST fcpxml version CDATA #FIXED "1.10">
+<!ELEMENT library (event)*>
+<!ELEMENT event (project)*>
+<!ATTLIST event name CDATA #IMPLIED>
+<!ELEMENT project (sequence)>
+<!ATTLIST project name CDATA #IMPLIED>
+<!ELEMENT resources (asset | effect | format)*>
+<!ELEMENT format EMPTY>
+<!ATTLIST format id ID #REQUIRED name CDATA #IMPLIED frameDuration %time; #IMPLIED width CDATA #IMPLIED height CDATA #IMPLIED colorSpace CDATA #IMPLIED>
+<!ELEMENT asset (media-rep+)>
+<!ATTLIST asset id ID #REQUIRED name CDATA #IMPLIED start %time; #IMPLIED duration %time; #IMPLIED hasVideo CDATA #IMPLIED format IDREF #IMPLIED hasAudio CDATA #IMPLIED videoSources CDATA #IMPLIED audioSources CDATA #IMPLIED audioChannels CDATA #IMPLIED audioRate CDATA #IMPLIED>
+<!ELEMENT media-rep EMPTY>
+<!ATTLIST media-rep kind (original-media | proxy-media) "original-media" src CDATA #REQUIRED>
+<!ELEMENT effect EMPTY>
+<!ATTLIST effect id ID #REQUIRED name CDATA #IMPLIED uid CDATA #REQUIRED>
+<!ELEMENT adjust-volume EMPTY>
+<!ATTLIST adjust-volume amount CDATA "0dB">
+<!ELEMENT spine (%clip_item; | transition)*>
+<!ELEMENT sequence (spine)>
+<!ATTLIST sequence format IDREF #REQUIRED duration %time; #IMPLIED tcStart %time; #IMPLIED tcFormat (DF | NDF) #IMPLIED audioLayout (mono | stereo | surround) #IMPLIED audioRate (32k | 44.1k | 48k | 88.2k | 96k | 176.4k | 192k) #IMPLIED>
+<!ELEMENT asset-clip (adjust-volume?, (%anchor_item;)*, (%marker_item;)*)>
+<!ATTLIST asset-clip ref IDREF #REQUIRED %clip_attrs_opt; audioRole CDATA #IMPLIED>
+<!ELEMENT audio (adjust-volume?, (%anchor_item;)*, (%marker_item;)*)>
+<!ATTLIST audio ref IDREF #REQUIRED %clip_attrs; srcID CDATA #IMPLIED role CDATA #IMPLIED>
+<!ELEMENT video ((%anchor_item;)*, (%marker_item;)*)>
+<!ATTLIST video ref IDREF #REQUIRED %clip_attrs; role CDATA #IMPLIED>
+<!ELEMENT caption (text*, text-style-def*)>
+<!ATTLIST caption %clip_attrs; role CDATA #IMPLIED>
+<!ELEMENT title (text*, text-style-def*)>
+<!ATTLIST title ref IDREF #REQUIRED %clip_attrs; role CDATA #IMPLIED>
+<!ELEMENT text (#PCDATA | text-style)*>
+<!ATTLIST text placement (left | right | top | bottom) #IMPLIED>
+<!ELEMENT text-style-def (text-style)>
+<!ATTLIST text-style-def id ID #REQUIRED>
+<!ELEMENT text-style (#PCDATA)>
+<!ATTLIST text-style ref IDREF #IMPLIED font CDATA #IMPLIED fontSize CDATA #IMPLIED fontFace CDATA #IMPLIED fontColor CDATA #IMPLIED backgroundColor CDATA #IMPLIED bold (0 | 1) #IMPLIED italic (0 | 1) #IMPLIED strokeColor CDATA #IMPLIED strokeWidth CDATA #IMPLIED alignment (left | center | right | justified) #IMPLIED>
+<!ELEMENT transition (filter-video?)>
+<!ATTLIST transition name CDATA #IMPLIED offset %time; #IMPLIED duration %time; #REQUIRED>
+<!ELEMENT filter-video EMPTY>
+<!ATTLIST filter-video ref IDREF #REQUIRED name CDATA #IMPLIED>
+<!ELEMENT marker EMPTY>
+<!ATTLIST marker start %time; #REQUIRED duration %time; #IMPLIED value CDATA #REQUIRED completed CDATA #IMPLIED>
+<!ELEMENT chapter-marker EMPTY>
+<!ATTLIST chapter-marker start %time; #REQUIRED duration %time; #IMPLIED value CDATA #REQUIRED posterOffset %time; #IMPLIED>

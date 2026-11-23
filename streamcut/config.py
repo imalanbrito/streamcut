@@ -1,0 +1,44 @@
+"""Layout configuration: where the facecam and the game sit in the stream recording.
+
+All boxes are expressed in a fixed *canvas* of 2560x1440. Every source is scaled to that
+canvas before cropping, so the same layout works for 1080p and 1440p recordings that share
+the same OBS scene. Boxes use ffmpeg crop order: (w, h, x, y).
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field, asdict
+
+CANVAS_W, CANVAS_H = 2560, 1440
+
+
+@dataclass
+class Layout:
+    cam: tuple = (352, 272, 2, 1166)          # facecam box
+    game_full: tuple = (810, 1440, 875, 0)    # 9:16 crop of the game (vertical "game" view)
+    game_split: tuple = (1432, 1440, 564, 0)  # ~1:1 crop of the game (bottom half of "split")
+    cam_crop_w: int = 1200                    # width of the crop used for camera-only scenes
+    audio_mix_track: int = 0                  # OBS track with the full mix
+    audio_mic_track: int = 3                  # OBS track with only the microphone
+    font: str = "Poppins"
+    extra: dict = field(default_factory=dict)
+
+    @classmethod
+    def load(cls, path: str | None) -> "Layout":
+        if not path:
+            return cls()
+        data = json.load(open(path))
+        known = {k: (tuple(v) if isinstance(v, list) else v) for k, v in data.items() if k in cls.__annotations__}
+        extra = {k: v for k, v in data.items() if k not in cls.__annotations__}
+        return cls(**known, extra=extra)
+
+    def dump(self) -> dict:
+        d = asdict(self)
+        d.pop("extra")
+        return d
+
+    def cam_at(self, width: int, height: int) -> tuple:
+        """facecam box scaled to an output frame of width x height (same aspect as the canvas)"""
+        sx, sy = width / CANVAS_W, height / CANVAS_H
+        w, h, x, y = self.cam
+        return (int(w * sx) // 2 * 2, int(h * sy) // 2 * 2, int(x * sx), int(y * sy))

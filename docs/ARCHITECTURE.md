@@ -1,0 +1,63 @@
+# Architecture
+
+```
+recording.mp4 (OBS, multitrack audio)
+   │
+   ├─ transcribe ──► mic.wav, words.json (word timestamps), segments.txt
+   │
+   ├─ candidates ──► loud reactions + surrounding transcript  ──► a human or an LLM picks moments
+   │
+   ├─ clips.json ──► vertical.render_clip ──► 1080×1920 clips
+   │                   tighten (cut pauses) → exact-length pieces → layout graph + ASS subtitles
+   │
+   └─ summary spec ─► summary.plan (EDL in output time)
+                        ├─► summary.render  ──► 1920×1080 video (chapters → join)
+                        └─► summary.fcpxml  ──► Final Cut Pro project
+```
+
+## Data formats
+
+### words.json
+`[{"w": "hola", "s": 12.31, "e": 12.58}, ...]` — times in seconds of the recording.
+
+### clips.json
+```json
+{"src": "...mp4", "mic_wav": "work/mic.wav", "words": "work/words.json", "faces": "work/faces.json",
+ "clips": [{"id": "01", "name": "Title", "segs": [[a, b], ...], "keep": [0], "sub_from": 2836.0, "mode": "cam",
+            "layout": [[0, 2.6, "S"], [2.6, 5.1, "Z"]]}]}
+```
+* `segs` are trimmed to speech automatically; indices in `keep` are left as they are (gameplay).
+* `sub_from` hides subtitles before that time (e.g. game music picked up by the mic).
+* `mode: "cam"` is for scenes where the whole frame is the camera.
+* `layout` overrides the automatic S/Z/G switching.
+
+### summary spec
+```json
+{"xfade": 0.4, "lead": 0.35, "max_gap": 0.7, "scene_gap": 45, "subtitle_y": 118, "whoosh": "whoosh",
+ "inserts": {"meme": {"file": "meme.mp4", "dur": 2.08}},
+ "chapters": [{"title": "Intro", "ranges": [[a, b], [a, b, "keep"], {"insert": "meme"}, {"segs": [[a, b], ...]}]}],
+ "effects": [{"kind": "sfx", "t": 403.2, "name": "coin", "vol": 0.5, "trim": 2.0},
+             {"kind": "zoom", "t0": 4432, "t1": 4436, "rect": [x, y, w, h], "label": "ZOOM to the boss"},
+             {"kind": "cam", "t0": 4435.4, "t1": 4437},
+             {"kind": "sticker", "t0": 403, "t1": 405, "text": "$ $ $"},
+             {"kind": "card", "t0": 4634.6, "t1": 4637.6, "text": "(editor's note)"}],
+ "todo_markers": [{"t": 4437, "text": "VO: voice-over goes here"}]}
+```
+* Times are in the **recording**; `plan` maps them to the output timeline and snaps effects that
+  fall in a removed pause to the nearest cut.
+* Consecutive ranges more than `scene_gap` seconds apart get an `xfade` transition, a whoosh and a
+  J-cut (the next scene's audio starts `lead` seconds early).
+* Zoom `rect` is in 1920×1080 output pixels.
+
+### plan.json (EDL)
+Per chapter: `items` (pieces in order, transition type, J-cut flag, output start), `dur`, `fx`
+(`zoom`, `cam`, `sfx` in output time) and the full `ass` subtitle/sticker file.
+
+## Rendering notes
+* Vertical clips: stage 1 writes every segment as an exact-length intermediate (ultrafast x264 +
+  PCM); stage 2 concatenates and builds the layout with overlays switched by `enable=between(t,…)`.
+* Summary: chapters are rendered independently, so a failure or a change only re-renders one
+  chapter; the final join is a stream copy.
+* FCPXML: the primary storyline uses only the video of the recording and a separate extracted
+  mix (`media/audio_mix.m4a`) because OBS files carry several audio tracks that would otherwise
+  all play. Zooms and camera pop-ups are exported as to-do markers.

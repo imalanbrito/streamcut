@@ -1,0 +1,51 @@
+{
+ "src": "/path/to/stream.mp4",
+ "mic_wav": "work/mic.wav",
+ "words": "work/words.json",
+ "faces": "work/faces.json",
+ "clips": [
+  {
+   "id": "01",
+   "name": "Intro (camera only)",
+   "segs": [
+    [
+     150.5,
+     160.3
+    ],
+    [
+     177.5,
+     199.4
+    ]
+   ],
+   "mode": "cam"
+  },
+  {
+   "id": "02",
+   "name": "Reaccion",
+   "segs": [
+    [
+     391.9,
+     403.8
+    ]
+   ]
+  },
+  {
+   "id": "03",
+   "name": "Momento con gameplay",
+   "segs": [
+    [
+     2787.5,
+     2792.0
+    ],
+    [
+     2830.5,
+     2840.0
+    ]
+   ],
+   "keep": [
+    0
+   ],
+   "sub_from": 2836.0
+  }
+ ]
+}

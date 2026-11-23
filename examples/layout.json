@@ -1,0 +1,25 @@
+{
+ "cam": [
+  352,
+  272,
+  2,
+  1166
+ ],
+ "game_full": [
+  810,
+  1440,
+  875,
+  0
+ ],
+ "game_split": [
+  1432,
+  1440,
+  564,
+  0
+ ],
+ "cam_crop_w": 1200,
+ "audio_mix_track": 0,
+ "audio_mic_track": 3,
+ "font": "Poppins",
+ "_comment": "Boxes are (w, h, x, y) on a 2560x1440 canvas. This one is an OBS scene with the facecam in the bottom-left corner."
+}

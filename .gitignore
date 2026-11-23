@@ -1,0 +1,19 @@
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+# media and working folders never go in the repo
+work/
+output/
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.m4a
+*.mp3
+*.ogg
+models/
+.DS_Store

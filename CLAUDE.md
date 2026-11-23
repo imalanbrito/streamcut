@@ -1,0 +1,126 @@
+# CLAUDE.md — streamcut
+
+Guía para Claude (Claude Code / VS Code) al trabajar en este repo. Léela completa antes de cambiar código.
+
+## Qué es streamcut
+
+Motor open-source que convierte VODs largos de stream (OBS) en:
+
+1. **Clips verticales** 1080×1920 para TikTok / Reels / Shorts, con subtítulos palabra por palabra,
+   cortes dinámicos entre la facecam y el juego, título gancho y censura opcional.
+2. **Compilados** verticales (varios momentos de un mismo tema, en orden cronológico).
+3. **Resumen horizontal** 1920×1080 estilo *supercut*: subtítulos, pop-ups de cámara, zooms, stickers,
+   efectos de sonido, transiciones con J-cuts, un meme recurrente.
+4. **Proyecto editable de Final Cut Pro** (FCPXML 1.10) del resumen, para terminar la edición a mano.
+
+**Visión:** motor (librería + CLI) → **servidor MCP** para que cualquier agente lo maneje → **GUI** web
+donde el usuario da instrucciones y un agente edita → **skill** con el criterio editorial.
+Hoy el modo es *streamer*; después vendrán vlog, podcast y tutorial (ver `docs/ROADMAP.md` §6).
+
+## Estado actual (léelo)
+
+- `streamcut/` es la **v0.1**: transcripción, candidatos, clips verticales, resumen y FCPXML básicos.
+- `legacy/` tiene los **scripts que se usaron en producción** después de la v0.1 y que tienen más
+  funciones. **No se importan**: son la referencia para portar funciones al paquete (ver
+  `legacy/README.md`). Cuando portes algo, conserva el comportamiento y agrega tests.
+- La tarea principal ahora es **portar `legacy/` → `streamcut/`**, limpiando, configurando y probando.
+
+## Comandos
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[faces,dev]"          # faces = opencv-python-headless<5 (necesita CascadeClassifier)
+pytest -q                              # tests (rápidos, sin media)
+streamcut --help                       # CLI: transcribe | candidates | faces | clips | summary plan/render/fcpxml
+```
+
+Requisitos de sistema: **ffmpeg con libass y libx264**, fuente **Poppins** instalada.
+
+## Arquitectura y conceptos
+
+- **Dos tiempos**: *tiempo del VOD* (segundos en el archivo original) y *tiempo de salida* (en el
+  video final). Todo efecto se define en tiempo del VOD y se mapea con `timeline.map_time`.
+- **Flujo**: transcribir → elegir segmentos (`segs` en tiempo del VOD) → `tighten` (recortar silencios
+  a la voz, partir en pausas) → cortar cada segmento por separado → componer layout → subtítulos ASS →
+  codificar → verificar.
+- **Pistas de audio OBS** (configurables): `a:0` mezcla (lo que se publica), `a:1` juego,
+  `a:3` **solo micrófono** (se usa para transcribir y para medir volumen; nunca transcribas la mezcla).
+- **Normalización**: el frame se escala a 2560×1440 antes de recortar; todos los recortes de layout están
+  en ese espacio.
+- **Layouts verticales**: `S` split (cámara 1080×834 arriba, juego 1080×1086 abajo), `Z` split con zoom a
+  la cara (reacciones fuertes), `G` juego completo (recorte 810×1440 centrado), `C` solo cámara
+  (recorte 1200×1440 siguiendo la cara, sobre fondo desenfocado). `auto_layout` elige por volumen del mic.
+- **Layout de OBS por stream**: la posición de la facecam cambia entre escenas/streams. Hoy hay dos:
+  - stream 2026-11-08/09: caja 1080p `(262,202,2,876)` (abajo-izquierda)
+  - desde 2026-11-17: borde 1080p x 34–323, y 492–708 → recorte 2560 `CAM=(358,276,60,662)`
+  Debe vivir en `examples/layout.json` / un perfil, **nunca hardcodeado**.
+- **EDL del resumen** (`summary/plan.py`): capítulos → items (segmentos, `MEME`), transiciones `xfade`
+  entre escenas distantes (>45 s), `lead` (J-cut: el audio del siguiente entra antes), efectos en tiempo de
+  salida: `cam` (pop-up de cámara), `zoom`, `sticker`, `sfx`, `BLUR`.
+
+## Reglas aprendidas a golpes (NO romper)
+
+1. **Cortar cada segmento por separado** con un solo `-ss` de entrada y unir con el *concat demuxer*.
+   Varios `-ss` en un filtergraph = silencios y saltos en los cortes.
+2. **Sincronía A/V**: en cada pieza usa `trim=duration=D` en video **y** `-t D` de salida; audio con
+   `aformat=s16:48000:stereo` antes de `aresample`. Si no, el video queda más largo que el audio y el
+   lipsync se desfasa acumulativamente.
+3. **`xfade` con demuxers separados** para video y audio (si no, OOM en máquinas de 4 GB).
+4. Inserts (meme, etc.): `setpts=PTS-STARTPTS` / `asetpts=PTS-STARTPTS`; nunca `-shortest` con `loudnorm`.
+5. **Subtítulos**: nunca dos a la vez (recortar el fin de cada uno al inicio del siguiente) y **agrupar
+   por fragmento/ítem**, no solo por tiempo (en los J-cuts se mezclaban frases de dos tomas).
+6. Zooms y pop-ups **dentro de una sola toma**, nunca cruzando un corte o una transición.
+7. Compatibilidad **ffmpeg 4.4** (no existe la transición `zoomin`; usar `fadewhite`).
+8. **Transcribir por bloques de 15 min** (faster-whisper `small`, int8, `word_timestamps`, VAD, `language=es`):
+   el archivo completo de 2 h se queda sin memoria. Pasar audio como numpy (evita problemas de `av`).
+9. **Verificar después de cada render**: duraciones de video y audio iguales (±1 frame) y
+   `silencedetect=n=-45dB:d=0.6` sin silencios. Un render no está listo sin esto.
+10. **Limpiar temporales** (`/tmp/seg_*`) al terminar cada clip: llenaron el disco una vez.
+11. Rutas en FCPXML: absolutas `file:///…` URL-encoded; si se mueven los archivos, reescribirlas y validar
+    con `xmllint --dtdvalid legacy/fcpxml_subset_1_10.dtd`.
+
+## Funciones a portar desde `legacy/` (prioridad)
+
+1. **Título gancho** (`hook`): texto arriba los primeros 3.2 s, estilo `Hook` (Poppins Bold 86, caja oscura).
+2. **Censura** (`blur_ranges`): desenfoque del juego conservando la caja de la cámara; en esos tramos el
+   layout `G` se convierte en `S` para que siempre se vea la cara. También en el resumen (`BLUR`).
+3. **Diálogos del juego** (`game_subs`: `[ini, fin, "LUCÍA", texto]`) como segunda pista de subtítulos con
+   nombre en color + `mask_band` (tapa los subtítulos originales) + `no_full_game`.
+4. **Modo cámara por clip** (`mode: "cam"`) con `faces.json` (Haar, OpenCV 4.x) y `cam_x` de respaldo.
+5. **Compilados** = un clip con muchos `segs` **ordenados cronológicamente** (no concatenar clips ya
+   renderizados, salvo como respaldo con `concat_clips.py`).
+6. **Correcciones de transcripción**: mapa global de palabras, parches por `(tiempo, palabra)`, borrados
+   por rango e inserción de una línea completa (p. ej. cuando el streamer lee el chat).
+7. Resumen: stickers, SFX con volumen/recorte, pop-up de cámara, zoom, meme, censura, J-cuts.
+8. FCPXML: VOD + audio mezcla + carriles de SFX + títulos + marcadores por capítulo.
+
+## Criterio editorial (de datos reales)
+
+Clip con mejor resultado: *"En búsqueda del taconcito en GTA VI"* — 78K vistas, 36.8 % lo vio completo,
+25 s de 48 s de vista promedio, 96.5 % desde For You, pero solo 4 comentarios y 27 seguidores.
+
+- **Objetivo en el primer segundo** (pregunta o misión: "avísenme si ven un taconcito").
+- **Mini historia completa**: objetivo → intentos → remate. Hilos que se repiten en el stream valen oro.
+- **Regla de tres** y cortes cada ~3 s, sin aire muerto. Duración 40–65 s.
+- **Cerrar con remate o llamada a la acción** (seguir, comentar); es lo que faltó en el viral.
+- Mezcla de algo **muy local (México)** + juego en tendencia.
+- **Siempre**: orden cronológico, censurar desnudos, no mostrar nombres completos de gente del chat,
+  evitar tramos con música con derechos (YouTube, radio del juego) en lo posible.
+
+## Convenciones
+
+- Python ≥ 3.10, funciones pequeñas y puras para lo que es matemática de tiempos (fácil de testear).
+- Código, comentarios y commits **en inglés**; textos de UI/subtítulos pueden estar en español.
+- Toda constante dependiente del stream (cajas, pistas, fuente) va en configuración, no en código.
+- Tests con `pytest` para `timeline` (map_time, tighten, chunk), `plan` (EDL) y FCPXML (validación DTD).
+  Los tests no deben requerir video: usar fixtures JSON pequeños.
+- **Nunca** subir media, VODs, `words.json`, modelos, ni rutas personales (`.gitignore` ya lo cubre).
+
+## Siguientes pasos sugeridos
+
+1. Portar 1–6 de la lista anterior a `streamcut/vertical.py` + `config.py` con tests.
+2. Perfiles de layout (`profiles/*.json`) y detección asistida de la caja de facecam.
+3. `streamcut/mcp_server.py`: herramientas `transcribe`, `search_transcript`, `get_frame`, `add_clip`,
+   `render_clip`, `plan_summary`, `render_chapter`, `export_fcpxml`, `preview`.
+4. `skills/streamcut-editor/SKILL.md`: criterio editorial + cómo usar el CLI/MCP (cuando el CLI sea estable).
+5. GUI web (ver `docs/ROADMAP.md`).
