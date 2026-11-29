@@ -42,6 +42,22 @@ chat users. Titles are Spanish TikTok-style hooks; they become the file name, ne
 mcp = MCPServer("streamcut", instructions=INSTRUCTIONS)
 
 
+def _code_mtime() -> float:
+    """Newest modification time of the package's .py files."""
+    root = os.path.dirname(os.path.abspath(__file__))
+    newest = 0.0
+    for d, _dirs, files in os.walk(root):
+        for f in files:
+            if f.endswith(".py"):
+                newest = max(newest, os.path.getmtime(os.path.join(d, f)))
+    return newest
+
+
+# Renders run in threads of this process, so a fix to the package only applies after the client
+# restarts the server (Claude Desktop: quit and open it again). project_status reports it.
+_STARTED_CODE = _code_mtime()
+
+
 def tool(fn):
     """Register a tool; expected errors (bad input, missing project/transcript/clip) reach the agent
     as a plain message instead of a generic "Error executing tool"."""
@@ -69,7 +85,10 @@ def _status(p: P.Project) -> dict:
     return {"out_dir": p.out, "src": meta.get("src"), "layout": meta.get("layout") or "default",
             "vod_duration": P.hms(p.vod_duration()), "transcript": has_words,
             "n_words": len(p.words()) if has_words else 0, "clips": p.clip_summary(),
-            "jobs": [j for j in _jobs.all() if j["state"] == "running"]}
+            "jobs": [j for j in _jobs.all() if j["state"] == "running"],
+            **({"server_outdated": "streamcut's code changed after this server started: restart the MCP client "
+                                   "(e.g. quit and reopen Claude Desktop) to use it — not while a job is running"}
+               if _code_mtime() > _STARTED_CODE + 1 else {})}
 
 
 # ------------------------------------------------------------------------------- project
@@ -126,6 +145,25 @@ def transcribe(model: str = "small", language: str = "es", force: bool = False) 
     p = _project()
     jid = _jobs.start("transcribe", p.transcribe, model, language, force, log_dir=p.work, label="Transcripción")
     return {"job_id": jid, "progress_file": os.path.join(p.work, "progress.txt")}
+
+
+@tool
+def fix_words(map: dict | None = None, patches: list | None = None, delete: list | None = None,
+              insert: list | None = None) -> dict:
+    """Correct the transcript (subtitles come from it). Corrections are kept in _trabajo/corrections.json
+    and always re-applied to the original transcript, so calling this again only adds to them.
+    `map`: {"wrong word or phrase": "right"} for every occurrence (case and punctuation ignored; "" deletes),
+    e.g. {"Veltacón": "ve al tacón", "botado": "votado", "Lucia": "Lucía"}. `patches`: [[time, "word",
+    "new"], ...] for one occurrence. `delete`: [[start, end], ...] removes the words said in a range.
+    `insert`: [[start, end, "text"], ...] replaces what is said in a range (e.g. the streamer reading
+    the chat). Times are VOD seconds or "h:mm:ss". Re-render clips afterwards to update their subtitles."""
+    from .corrections import fix
+    p = _project()
+    new = {"map": map or {},
+           "patches": [[P.to_seconds(t), w, n] for t, w, n in (patches or [])],
+           "delete": [[P.to_seconds(a), P.to_seconds(b)] for a, b in (delete or [])],
+           "insert": [[P.to_seconds(a), P.to_seconds(b), txt] for a, b, txt in (insert or [])]}
+    return fix(p.work, new)
 
 
 @tool
@@ -250,6 +288,57 @@ def render_clip(clip_id: str) -> dict:
     p.words()
     title = P.find_clip(p.clips(), clip_id).get("title") or clip_id
     return {"job_id": _jobs.start(f"render_{clip_id}", p.render, clip_id, log_dir=p.work, label=f"Render: {title}")}
+
+
+# ------------------------------------------------------------------------------- moving things
+
+@tool
+def rename_project(new_name: str) -> dict:
+    """Rename the stream folder, e.g. once the theme is decided: "AAAA-MM-DD <juego> dia N (<tema>)".
+    Clips, transcript and editable projects keep working (paths inside are relative; the absolute ones
+    in .fcpxml/.xml are rewritten). Not while a job is running."""
+    _state["project"] = _project().rename(new_name)
+    return _status(_state["project"])
+
+
+@tool
+def relink_vod(src: str) -> dict:
+    """The VOD was moved: point the project (and its editable projects) to its new path."""
+    changed = _project().relink(src)
+    return {"src": _project().src, "rewritten": changed}
+
+
+# ------------------------------------------------------------------------------- summary
+
+@tool
+def plan_summary(spec: dict, assets: str | None = None) -> dict:
+    """Plan the horizontal supercut summary from a spec (chapters of VOD ranges + effects in VOD time;
+    format in docs/ARCHITECTURE.md, example examples/summary.example.json): saved as
+    _trabajo/summary_spec.json, plan in _trabajo/summary_plan.json. `assets`: folder with the sound
+    effects and inserts (memes), remembered for this project. Returns chapters with their durations,
+    the total and warnings (e.g. an insert whose real length differs from the spec)."""
+    p = _project()
+    if assets:
+        p.set_assets(assets)
+    return p.plan_summary(spec)
+
+
+@tool
+def render_summary(chapters: list[str] | None = None) -> dict:
+    """Render the summary (background job, a few minutes). Without `chapters`: every chapter, joined into
+    "Resumen del stream AAAA-MM-DD - estilo supercut.mp4" and verified. With chapters (e.g. ["03"]): only
+    those, to check them; the joined video is not rebuilt."""
+    p = _project()
+    label = "Resumen" + (f" (capítulos {', '.join(chapters)})" if chapters else "")
+    return {"job_id": _jobs.start("summary", p.render_summary, chapters, log_dir=p.work, label=label)}
+
+
+@tool
+def export_project(format: str = "fcpxml") -> dict:
+    """Editable project of the summary: "fcpxml" -> Final Cut/ (Final Cut Pro, also DaVinci Resolve), "xmeml"
+    -> Premiere-Resolve/ (Premiere Pro, DaVinci Resolve; captions as .srt). Censored and music ranges are
+    marked on the timeline (the editor shows the original VOD)."""
+    return _project().export_project(format)
 
 
 def main() -> None:

@@ -24,6 +24,7 @@ modes on the same engine (roadmap §6).
 |---|---|---|
 | Transcribe the mic-only OBS track (faster-whisper, word timestamps) | `streamcut transcribe` | `words.json`, `segments.txt` |
 | Rank loud reactions with the transcript around them | `streamcut candidates` | list of moments to pick from |
+| Correct the transcript (names, catchphrases, misheard words); re-applied to the original every time | `streamcut fix` | `_trabajo/corrections.json` |
 | Face tracking for camera-only scenes | `streamcut faces` | `faces.json` |
 | Vertical clips 1080×1920 (split / game / face punch-in, auto-switched by mic level; word-highlight subtitles; optional blur censoring) and compilations, each verified after rendering | `streamcut clips` | `NN - Title.mp4`, `Compilados/Compilado N - Title.mp4` |
 | Check rendered files (A/V duration, silences, full decode) | `streamcut verify` | report, non-zero exit on failure |

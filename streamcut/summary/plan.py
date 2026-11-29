@@ -9,7 +9,7 @@ import json
 import re
 
 from ..subtitles import YELLOW, WHITE, header, dialogue
-from ..timeline import tighten, chunk
+from ..timeline import FPS, chunk, quantize, tighten
 
 DEFAULT_XF = ["slideleft", "circleopen", "smoothleft", "wipeleft", "fadewhite", "radial", "slideright", "circleclose"]
 
@@ -22,14 +22,43 @@ def _styles(font):
     ]
 
 
-def build(spec: dict, words: list, font: str = "Poppins") -> dict:
+def insert_durations(inserts: dict, assets: str | None) -> tuple[dict, list]:
+    """Real length of each insert file: the shorter of its video and audio, in whole frames (rounded
+    down). Returns ({name: seconds}, [warnings]) — a warning when the spec's `dur` differs by more than
+    a frame, or when the file can't be read (then the spec's value is kept)."""
+    import os
+    from ..media import duration
+    durs, warns = {}, []
+    for name, ins in inserts.items():
+        path = ins["file"] if os.path.isabs(ins["file"]) or not assets else os.path.join(assets, ins["file"])
+        try:
+            v, a = duration(path, "v:0"), duration(path, "a:0")
+        except Exception:
+            v = a = 0.0
+        real = min(x for x in (v, a) if x > 0) if (v > 0 or a > 0) else 0.0
+        if real <= 0:
+            warns.append(f"insert {name!r}: can't read {path}; using the spec's dur {ins.get('dur')}")
+            continue
+        real = int(real * FPS + 1e-6) / FPS
+        durs[name] = real
+        if ins.get("dur") is not None and abs(ins["dur"] - real) > 1 / FPS:
+            warns.append(f"insert {name!r}: spec says {ins['dur']} s but the file lasts {real:.3f} s "
+                         f"(video {v:.3f} s, audio {a:.3f} s); using {real:.3f} s")
+    return durs, warns
+
+
+def build(spec: dict, words: list, font: str = "Poppins", insert_durs: dict | None = None) -> dict:
+    """`insert_durs`: real insert lengths (insert_durations); they win over the spec's `dur`."""
     T = spec.get("xfade", 0.40)
     LEAD = spec.get("lead", 0.35)
     max_gap = spec.get("max_gap", 0.7)
     scene_gap = spec.get("scene_gap", 45)
     xf = spec.get("transitions", DEFAULT_XF)
     sub_y = spec.get("subtitle_y", 118)
-    inserts = spec.get("inserts", {})
+    inserts = {k: dict(v) for k, v in spec.get("inserts", {}).items()}
+    for name, d in (insert_durs or {}).items():
+        if name in inserts:
+            inserts[name]["dur"] = d
     blur = [[float(a), float(b)] for a, b in spec.get("blur", spec.get("BLUR", []))]   # VOD time
     music = [[float(a), float(b)] for a, b in spec.get("music", [])]                   # VOD time
     plan = {"T": T, "LEAD": LEAD, "inserts": inserts, "blur": blur, "music": music, "chapters": []}
@@ -49,6 +78,9 @@ def build(spec: dict, words: list, font: str = "Poppins") -> dict:
                 a, b = r[0], r[1]
                 keep = len(r) > 2 and r[2] == "keep"
                 segs = [[a, b]] if keep else tighten([[a, b]], words, pad_in=0.12, pad_out=0.25, max_gap=max_gap)
+            segs = quantize(segs)                      # whole frames: video and audio stay together
+            if not segs:
+                continue
             trans = None
             if prev_end is not None and segs[0][0] - prev_end > scene_gap:
                 trans = xf[k_xf % len(xf)]
@@ -181,9 +213,14 @@ def build(spec: dict, words: list, font: str = "Poppins") -> dict:
     return plan
 
 
-def build_file(spec_path: str, words_path: str, out_path: str, font: str = "Poppins") -> dict:
+def build_file(spec_path: str, words_path: str, out_path: str, font: str = "Poppins",
+               assets: str | None = None) -> dict:
+    import sys
     spec = json.load(open(spec_path))
-    plan = build(spec, json.load(open(words_path)), font)
+    durs, warns = insert_durations(spec.get("inserts", {}), assets)
+    for w in warns:
+        print("warning:", w, file=sys.stderr)
+    plan = build(spec, json.load(open(words_path)), font, durs)
     json.dump(plan, open(out_path, "w"), ensure_ascii=False, indent=1)
     total = sum(c["dur"] for c in plan["chapters"])
     for c in plan["chapters"]:

@@ -274,6 +274,27 @@ def transcribe_progress(work: str) -> dict | None:
 
 # ------------------------------------------------------------------------------- project
 
+def relative(path: str, base: str) -> str:
+    """`path` relative to `base` (so renaming or moving the stream folder keeps it valid)."""
+    if not path:
+        return path
+    try:
+        return os.path.relpath(os.path.abspath(os.path.expanduser(path)), base)
+    except ValueError:                       # another drive (Windows): keep it absolute
+        return os.path.abspath(path)
+
+
+def absolute(path: str, base: str) -> str:
+    """Inverse of `relative`; absolute paths (older projects) are returned as they are."""
+    if not path:
+        return path
+    path = os.path.expanduser(path)
+    return path if os.path.isabs(path) else os.path.normpath(os.path.join(base, path))
+
+
+PATH_KEYS = ("src", "mic_wav", "words", "faces")
+
+
 class Project:
     def __init__(self, out: str):
         self.out = os.path.abspath(os.path.expanduser(out))
@@ -291,7 +312,9 @@ class Project:
             src = os.path.abspath(os.path.expanduser(src))
             if not os.path.exists(src):
                 raise FileNotFoundError(src)
-            meta["src"] = src
+            meta["src"] = relative(src, p.work)
+        elif meta.get("src"):
+            meta["src"] = relative(absolute(meta["src"], p.work), p.work)      # older projects: absolute
         if layout:
             from .config import resolve_layout
             meta["layout"] = os.path.abspath(os.path.expanduser(resolve_layout(layout)))
@@ -299,7 +322,12 @@ class Project:
             raise ValueError("new project: pass the VOD path (src)")
         json.dump(meta, open(p.meta_path, "w"), ensure_ascii=False, indent=1)
         if not os.path.exists(p.clips_path):
-            p.save_clips({"src": meta["src"], "mic_wav": p.mic_wav, "words": p.words_path, "clips": []})
+            p.save_clips({"src": p.src, "mic_wav": p.mic_wav, "words": p.words_path, "clips": []})
+        else:
+            cfg = p.clips()
+            if src:
+                cfg["src"] = src
+            p.save_clips(cfg)                    # rewrites its paths relative to _trabajo
         return p
 
     def meta(self) -> dict:
@@ -307,7 +335,7 @@ class Project:
 
     @property
     def src(self) -> str:
-        return self.meta()["src"]
+        return absolute(self.meta()["src"], self.work)
 
     @property
     def layout(self) -> Layout:
@@ -343,12 +371,75 @@ class Project:
 
     # ---- clips
     def clips(self) -> dict:
-        return json.load(open(self.clips_path))
+        """clips.json with its file paths made absolute (they are stored relative to _trabajo)."""
+        cfg = json.load(open(self.clips_path))
+        for k in PATH_KEYS:
+            if cfg.get(k):
+                cfg[k] = absolute(cfg[k], self.work)
+        return cfg
 
     def save_clips(self, cfg: dict) -> None:
+        cfg = dict(cfg)
+        for k in PATH_KEYS:
+            if cfg.get(k):
+                cfg[k] = relative(absolute(cfg[k], self.work), self.work)
         tmp = self.clips_path + ".tmp"
         json.dump(cfg, open(tmp, "w"), ensure_ascii=False, indent=1)
         os.replace(tmp, self.clips_path)
+
+    # ---- moving things around
+    def _rewrite_exports(self, old: str, new: str) -> list:
+        """Editable projects (.fcpxml, .xml) keep absolute file URLs: point the ones under `old` to `new`."""
+        from urllib.parse import quote
+        changed = []
+        pairs = [(quote(os.path.abspath(old)), quote(os.path.abspath(new))),
+                 (os.path.abspath(old), os.path.abspath(new))]
+        for root, _dirs, files in os.walk(self.out):
+            if "_trabajo" in root.split(os.sep):
+                continue
+            for f in files:
+                if f.endswith((".fcpxml", ".xml")):
+                    path = os.path.join(root, f)
+                    text = open(path, encoding="utf-8").read()
+                    new_text = text
+                    for a, b in pairs:
+                        new_text = new_text.replace(a, b)
+                    if new_text != text:
+                        open(path, "w", encoding="utf-8").write(new_text)
+                        changed.append(os.path.relpath(path, self.out))
+        return changed
+
+    def rename(self, new_name: str) -> "Project":
+        """Rename the stream folder (same parent). Paths inside are relative, so only the editable
+        projects need their absolute URLs rewritten. Returns the project at its new place."""
+        new_name = new_name.strip().strip("/")
+        if not new_name or os.sep in new_name:
+            raise ValueError("give a folder name, not a path")
+        dst = os.path.join(os.path.dirname(self.out), new_name)
+        if os.path.exists(dst):
+            raise ValueError(f"{dst} already exists")
+        running = [j for j in read_jobs(self.work) if j["state"] == "running"]
+        if running:
+            raise ValueError(f"wait for {running[0]['label']} to finish before renaming")
+        old = self.out
+        os.rename(old, dst)
+        p = Project(dst)
+        p._rewrite_exports(old, dst)
+        return p
+
+    def relink(self, src: str) -> list:
+        """Point the project (and its editable projects) to the VOD at its new place."""
+        src = os.path.abspath(os.path.expanduser(src))
+        if not os.path.exists(src):
+            raise FileNotFoundError(src)
+        old = self.src
+        meta = self.meta()
+        meta["src"] = relative(src, self.work)
+        json.dump(meta, open(self.meta_path, "w"), ensure_ascii=False, indent=1)
+        cfg = self.clips()
+        cfg["src"] = src
+        self.save_clips(cfg)
+        return self._rewrite_exports(old, src)
 
     def clip_summary(self, cfg: dict | None = None) -> list:
         from .vertical import output_names
@@ -396,6 +487,95 @@ class Project:
         from .transcribe import transcribe
         out = transcribe(self.src, self.work, self.layout.audio_mic_track, model, language, force=force)
         return {"words": out, "n_words": len(json.load(open(out)))}
+
+    # ---- summary (horizontal supercut)
+    @property
+    def spec_path(self) -> str:
+        return os.path.join(self.work, "summary_spec.json")
+
+    @property
+    def plan_path(self) -> str:
+        return os.path.join(self.work, "summary_plan.json")
+
+    @property
+    def assets(self) -> str:
+        a = self.meta().get("assets")
+        return absolute(a, self.work) if a else os.path.join(self.out, "assets")
+
+    def set_assets(self, path: str) -> None:
+        path = os.path.abspath(os.path.expanduser(path))
+        if not os.path.isdir(path):
+            raise FileNotFoundError(f"assets folder not found: {path}")
+        meta = self.meta()
+        meta["assets"] = relative(path, self.work)
+        json.dump(meta, open(self.meta_path, "w"), ensure_ascii=False, indent=1)
+
+    def stream_date(self) -> str:
+        m = re.match(r"(\d{4}-\d{2}-\d{2})", os.path.basename(self.out)) or \
+            re.match(r"(\d{4}-\d{2}-\d{2})", os.path.basename(self.src))
+        return m.group(1) if m else time.strftime("%Y-%m-%d")
+
+    @property
+    def summary_out(self) -> str:
+        return os.path.join(self.out, f"Resumen del stream {self.stream_date()} - estilo supercut.mp4")
+
+    def plan_summary(self, spec: dict) -> dict:
+        """Save the spec and build the plan (EDL). Returns chapters, total and warnings."""
+        import contextlib
+        import io
+        from .summary.plan import build_file
+        json.dump(spec, open(self.spec_path, "w"), ensure_ascii=False, indent=1)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            plan = build_file(self.spec_path, self.words_path, self.plan_path, self.layout.font, self.assets)
+        chapters = [{"id": c["id"], "title": c["title"], "dur": c["dur"],
+                     "cuts": sum(len(i["segs"]) for i in c["items"]),
+                     "transitions": sum(1 for i in c["items"] if i["trans"])} for c in plan["chapters"]]
+        return {"plan": self.plan_path, "chapters": chapters, "total_s": round(sum(c["dur"] for c in chapters), 2),
+                "warnings": [ln.replace("warning: ", "") for ln in err.getvalue().splitlines() if ln.strip()]}
+
+    def render_summary(self, chapters: list | None = None) -> dict:
+        from .summary.render import render
+        from .verify import record as record_verify, verify
+        if not os.path.exists(self.plan_path):
+            raise FileNotFoundError("no summary plan: call plan_summary first")
+        work = os.path.join(self.work, "summary")
+        render(self.plan_path, self.src, work, self.summary_out, self.layout, self.assets, chapters, check=False)
+        from .summary.render import music_silences
+        plan = json.load(open(self.plan_path))
+        if chapters:
+            targets = [(os.path.join(work, f"chapter_{c}.mp4"), music_silences(plan, c)) for c in chapters]
+        else:
+            targets = [(self.summary_out, music_silences(plan))]
+        reps = []
+        for path, allow in targets:
+            rep = verify(path, allow_silence=allow)
+            record_verify(self.work, rep)
+            reps.append({"file": path, "ok": rep.ok, "video_s": round(rep.video, 2), "audio_s": round(rep.audio, 2),
+                         "problems": rep.problems})
+        return {"files": reps, "ok": all(r["ok"] for r in reps)}
+
+    def export_project(self, fmt: str = "fcpxml") -> dict:
+        """Editable project of the summary: Final Cut Pro (fcpxml) or Premiere Pro / DaVinci Resolve (xmeml)."""
+        import contextlib
+        import io
+        if not os.path.exists(self.plan_path) or not os.path.exists(self.spec_path):
+            raise FileNotFoundError("no summary plan: call plan_summary first")
+        date = self.stream_date()
+        if fmt == "fcpxml":
+            from .summary.fcpxml import export
+            out = os.path.join(self.out, "Final Cut", f"Resumen {date} (editable).fcpxml")
+        elif fmt == "xmeml":
+            from .summary.xmeml import export
+            out = os.path.join(self.out, "Premiere-Resolve", f"Resumen {date} (editable).xml")
+        else:
+            raise ValueError('format must be "fcpxml" (Final Cut Pro) or "xmeml" (Premiere Pro / DaVinci Resolve)')
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        log = io.StringIO()
+        with contextlib.redirect_stdout(log):
+            export(self.plan_path, self.spec_path, self.words_path, self.src, self.assets, out,
+                   self.layout.audio_mix_track, f"Resumen {date} (editable)")
+        return {"file": out, "summary": log.getvalue().strip()}
 
     def render(self, clip_id: str) -> dict:
         from .vertical import is_compilation, output_names, render_clip, chronology_problems

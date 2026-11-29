@@ -64,7 +64,7 @@ def test_project_files(tmp_path):
     src = tmp_path / "vod.mp4"
     src.write_bytes(b"")
     p = P.Project.open(str(tmp_path / "out"), str(src))
-    assert json.load(open(p.meta_path))["src"] == str(src)
+    assert json.load(open(p.meta_path))["src"] == "../../vod.mp4" and p.src == str(src)   # stored relative
     cfg = p.clips()
     assert cfg["clips"] == [] and cfg["words"].endswith("_trabajo/words.json")
     P.add_clip(cfg, "Uno: dos", [[1, 2]])

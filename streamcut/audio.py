@@ -49,3 +49,18 @@ def piece_audio(windows, dur: float, mix: int, game: int, mic: int, duck_db: flo
     graph = (f"[0:a:{game}]{FLT},{g}[g];[0:a:{mic}]{FLT}[m];"
              f"[g][m]amix=inputs=2:normalize=0:duration=first,{S16}{fades(dur, first, last)}[aout]")
     return ["-filter_complex", graph, "-map", "[aout]"]
+
+
+def loudnorm(fmt: str = "fltp", i: float = -14, tp: float = -1.5, lra: float | None = 11) -> str:
+    """Loudness normalisation that keeps timestamps and the channel layout in every ffmpeg version:
+    `aformat` right after the second `aresample` (ffmpeg 4.4 otherwise fails to pick a channel layout
+    before `asetpts`), and `asetpts=N/SR/TB` (ffmpeg >= 7 shifts loudnorm's timestamps ~0.1 s)."""
+    ln = f"loudnorm=I={i}:TP={tp}" + (f":LRA={lra}" if lra is not None else "")
+    return (f"{ln},aresample=48000,aformat=sample_fmts={fmt}:sample_rates=48000:channel_layouts=stereo,"
+            f"asetpts=N/SR/TB")
+
+
+def exact_length(dur: float) -> str:
+    """Pad with silence then cut, so the audio lasts exactly `dur` (the AAC encoder and loudnorm can
+    otherwise end it a frame early). Never `-shortest` (rule 4)."""
+    return f"apad,atrim=duration={dur:.6f}"

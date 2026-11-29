@@ -86,6 +86,28 @@ class Timeline:
         return None
 
 
+CENSOR_LABEL = "CENSURAR: desenfocar el juego (la cámara queda nítida)"
+MUSIC_LABEL = "QUITAR MÚSICA: bajar el audio del juego (dejar la voz)"
+
+
+def vod_spans(pieces: list, ranges, fps: int = FPS) -> list:
+    """Timeline spans [(offset, frames), ...] where VOD-time `ranges` play, one per piece they touch
+    (not joined across cuts: FCPXML markers hang from a single clip)."""
+    out: list = []
+    for p in pieces:
+        if p.kind != "vod":
+            continue
+        a, b = p.src_in / fps, (p.src_in + p.dur) / fps
+        for r0, r1 in ranges:
+            s, e = max(a, r0), min(b, r1)
+            if e - s <= 0:
+                continue
+            off = p.offset + int(round((s - a) * fps))
+            dur = max(int(round((e - s) * fps)), 1)
+            out.append((off, dur))
+    return out
+
+
 def build(plan: dict, spec: dict, words: list, sfx_resolver=None, fps: int = FPS) -> Timeline:
     """`sfx_resolver(name) -> (path, seconds)`; raises FileNotFoundError if the sound is missing."""
     import math
@@ -207,6 +229,10 @@ def build(plan: dict, spec: dict, words: list, sfx_resolver=None, fps: int = FPS
         s = snap(e["t"], True) or snap(e["t"], False)
         if s is not None:
             tl.markers.append(Marker(min(s, tl.total - 1), 1, e["text"], "todo", nxt()))
+    # what the rendered video does but the editable project can't carry: mark it on the timeline
+    for key, label in (("blur", CENSOR_LABEL), ("music", MUSIC_LABEL)):
+        for off, dur in vod_spans(tl.pieces, plan.get(key) or spec.get(key) or [], fps):
+            tl.markers.append(Marker(off, dur, label, "todo", nxt()))
     for at, title in chapter_marks:
         tl.markers.append(Marker(at, 1, title, "chapter", nxt()))
 

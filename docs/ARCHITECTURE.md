@@ -20,6 +20,21 @@ recording.mp4 (OBS, multitrack audio)
 ### words.json
 `[{"w": "hola", "s": 12.31, "e": 12.58}, ...]` — times in seconds of the recording.
 
+### corrections.json (in `_trabajo/`)
+```json
+{"map": {"Veltacón": "ve al tacón", "botado": "votado", "Lady's night": "Ladies Night"},
+ "patches": [[1215.8, "la", ""]], "delete": [[2400.0, 2405.5]],
+ "insert": [[3010.0, 3016.5, "Alex dice: ve al tacón por favor"]]}
+```
+Applied by `streamcut fix` / MCP `fix_words` to `words (sin correcciones).json` (the original, saved
+once) to produce `words.json`, so it is idempotent. `transcribe` also joins split thousands ("5"
+".000" → "5000") and re-applies existing corrections after a new transcription.
+
+### Paths
+`project.json` and `clips.json` store paths relative to `_trabajo/` (older absolute paths still load
+and are rewritten), so a stream folder can be renamed (`rename_project`) and a moved VOD relinked
+(`relink_vod`). Editable projects (.fcpxml/.xml) need absolute URLs; those two tools rewrite them.
+
 ### clips.json
 ```json
 {"src": "...mp4", "mic_wav": "work/mic.wav", "words": "work/words.json", "faces": "work/faces.json",
@@ -69,8 +84,12 @@ Per chapter: `items` (pieces in order, transition type, J-cut flag, output start
 (`zoom`, `cam`, `sfx` in output time) and the full `ass` subtitle/sticker file.
 
 ## Rendering notes
-* Every render is verified (`streamcut/verify.py`): video and audio durations within one frame,
-  no `silencedetect=n=-45dB:d=0.6` silence, and a full error-free decode.
+* Every render is verified (`streamcut/verify.py`): video and audio durations within one frame (the
+  audio measured as decoded samples, not the container's duration), no `silencedetect=n=-45dB:d=0.6`
+  silence, and a full error-free decode.
+* Segments are quantized to whole frames after `tighten` (`timeline.quantize`); each piece is cut by
+  frame count (`setpts=PTS-STARTPTS,fps=60,trim=end_frame=N`) with its audio cut to N/60 s, and the
+  joined video is renumbered (`setpts=N/(60*TB)`), so cuts never add up to an A/V offset.
 * Vertical clips: stage 1 writes every segment as an exact-length intermediate (ultrafast x264 +
   PCM); stage 2 concatenates and builds the layout with overlays switched by `enable=between(t,…)`.
 * Summary: chapters are rendered independently, so a failure or a change only re-renders one

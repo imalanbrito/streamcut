@@ -128,9 +128,11 @@ def transcribe(src: str, workdir: str, mic_track: int = 3, model: str = "small",
     if start is None and os.path.exists(out):
         print("transcript already complete (use force to start over)", file=sys.stderr)
         return out
+    from . import corrections as C
+    raw_path = C.original_path(workdir) if os.path.exists(C.original_path(workdir)) else out
     if start:
         try:
-            words = [x for x in json.load(open(out)) if x["s"] < start]
+            words = [x for x in json.load(open(raw_path)) if x["s"] < start]
             kept_lines = [ln for ln in open(seg_path) if (_stamp_seconds(ln) or 0) < start]
             print(f"resuming at {_stamp(start)} ({len(words)} words kept)", file=sys.stderr, flush=True)
         except (OSError, ValueError):
@@ -157,9 +159,13 @@ def transcribe(src: str, workdir: str, mic_track: int = 3, model: str = "small",
             msg = f"{own_end:.0f}/{dur:.0f} s of audio, {time.time() - t0:.0f} s elapsed, {len(words)} words"
             open(os.path.join(workdir, "progress.txt"), "w").write(msg + "\n")
             print(msg, file=sys.stderr, flush=True)
+    words = C.join_numbers(words)
     if corrections:
         words = apply_corrections(words, corrections)
     _dump(words, out)
+    if C.load(workdir):                       # corrections made earlier: keep this as the original, re-apply
+        os.replace(out, C.original_path(workdir))
+        C.fix(workdir)
     return out
 
 

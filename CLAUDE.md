@@ -18,7 +18,7 @@ Motor open-source que convierte VODs largos de stream (OBS) en:
 donde el usuario da instrucciones y un agente edita → **skill** con el criterio editorial.
 Hoy el modo es *streamer*; después vendrán vlog, podcast y tutorial (ver `docs/ROADMAP.md` §6).
 
-## Estado actual (léelo) — actualizado 2026-11-23
+## Estado actual (léelo) — actualizado 2026-11-29
 
 - `streamcut/` es la **v0.2** (en `main`): clips y compilados corren de punta a punta con el CLI sobre
   el VOD del día 6 y coinciden con lo entregado con legacy (duraciones ±0.02 s, cortes, subtítulos,
@@ -43,6 +43,66 @@ Hoy el modo es *streamer*; después vendrán vlog, podcast y tutorial (ver `docs
   algo, conserva el comportamiento y agrega tests.
 - La tarea principal es la **v0.2 = primera versión funcional** (checklist abajo): que el autor pueda
   procesar un stream nuevo en su Mac solo con el CLI, sin scripts sueltos.
+
+## v0.3 — bugs del primer stream real con la v0.2 (día 7, 2026-11-26) — corregir en este orden
+
+El día 7 (`~/Desktop/Streams/Clips/2026-11-26 GTA VI dia 7 (ya fuimos al tacon)/`, VOD
+`~/Desktop/Streams/VODs/2026-11-26 21-40-08.mp4`) se hizo completo con la v0.2 por MCP: 7 clips, 2 compilados,
+resumen (`summary plan/render/export` por CLI) y FCPXML. Salió bien, pero estos problemas obligaron a usar
+parches a mano. Cada arreglo lleva su test (sin video: fixtures JSON o clips sintéticos de 2–3 s con `lavfi`).
+
+1. [x] **Piezas que no duran un número entero de cuadros** (`vertical.render_clip` etapa 1 y
+   `summary/render.cut`): el video se corta con `fps=60,trim=duration={b-a}` (se redondea a cuadros) y el
+   audio PCM con `-t {b-a}` (exacto). Cada pieza difiere ±8 ms y se acumula: `verify` falló con
+   "video != audio (more than 1 frame)" en clips con muchas piezas (02, 06, Compilado 1) y en el capítulo 06
+   del resumen. Arreglo: cuantizar los segmentos justo después de `tighten` a múltiplos de 1/60
+   (`b = a + round((b - a) * 60) / 60`) y usar esos mismos segmentos para subtítulos, efectos y `dur`.
+   Parche usado ese día: segmentos ya recortados y cuantizados con `keep` = todos (clips 02 y 06) y
+   `plan.tighten` envuelto en una versión cuantizada (resumen, `_trabajo/summary_plan.json`).
+2. [x] **Las piezas con desenfoque pierden un cuadro** (`censor.blur_filter` / cadena de `blur_ranges`):
+   medido en el resumen, piezas 6297–6433 s del VOD: 3.000 s → 179 cuadros, 5.800 s → 347. Sin desenfoque
+   dan el número exacto. Revisar `split`/`overlay`/`enable`/`trim` de esa cadena; test: pieza sintética con
+   y sin desenfoque debe dar los mismos cuadros.
+3. [x] **Al audio final le falta 1 cuadro AAC (≈21 ms)** en algunos clips aun con piezas exactas (02:
+   video 59.733 s, audio decodificado 59.712 s). Viene de la etapa 2 (`loudnorm` → `afade` → AAC). Arreglo:
+   `apad` + `atrim=duration={dur}` al final de la cadena de audio (sin `-shortest`, regla 4).
+   Además **`verify` debe medir el audio decodificado** (muestras), no solo la duración del contenedor: en
+   otro clip el contenedor decía 32.812 s y el audio real era 32.832 s (retardo del codificador AAC).
+4. [x] **Inserts (meme) truenan en ffmpeg 4.4**: `summary/render.cut` usa
+   `...loudnorm=I=-14:TP=-1.5,aresample=48000,asetpts=N/SR/TB` → "Cannot select channel layout for the
+   link between filters Parsed_aresample_4 and Parsed_asetpts_5", aunque el archivo sea estéreo. Arreglo
+   probado: `aformat=sample_fmts=s16:channel_layouts=stereo` después del segundo `aresample`. Revisar las
+   demás cadenas con `loudnorm` (regla 2).
+5. [x] **`dur` de los inserts**: el spec decía 2.159 s (audio del meme) pero el video del meme tiene 125
+   cuadros (2.083 s) → capítulo desfasado. Arreglo: `plan` lee la duración real del insert (mínimo de video y
+   audio, cuantizado a cuadros) y avisa si el spec no coincide.
+6. [x] **El FCPXML/xmeml no lleva la censura**: el editor muestra el VOD sin desenfocar. Arreglo mínimo:
+   un marcador "CENSURAR" por cada rango de `blur` que cae en el timeline (ese día se agregaron a mano con
+   `todo_markers`); mejor: efecto de desenfoque con la caja de la cámara fuera.
+7. [x] **Correcciones de transcripción sin herramienta**: se editó `words.json` a mano (mapa global, parches
+   por `(tiempo, palabra)`, borrar palabras, unir números partidos "5" ".000" → "5000"). Arreglo: tool MCP
+   `fix_words` + `streamcut fix` que guardan `_trabajo/corrections.json` y lo aplican de forma idempotente
+   sobre `words.json` (guardar el original como `words (sin correcciones).json`); unir números en `transcribe`.
+   Errores típicos del autor: "Ve al tacón" sale como "Veltacón/Beltacón/Meltakon", "votado" como "botado",
+   "misión" como "visión", "Lucía" sin acento, "Ladies Night" como "Lady's night".
+8. [x] **Rutas absolutas en el proyecto**: renombrar la carpeta (el tema se decide después de transcribir) y
+   mover el VOD a `Streams/VODs` rompió `clips.json` (`mic_wav`, `words`, `src`), `project.json` y el FCPXML.
+   Arreglo: rutas relativas a la carpeta del proyecto + tool `rename_project` y `relink_vod`.
+9. [x] **Resumen en el MCP**: hoy solo existe por CLI. Tools `plan_summary(spec)`, `render_chapter(id)`,
+   `export_project(format)` (jobs en segundo plano, como `render_clip`).
+10. [x] **El servidor MCP no recarga código**: los renders corren en hilos del mismo proceso, así que un
+    arreglo en el paquete no aplica hasta reiniciar Claude Desktop. Documentarlo en `docs/MCP.md`.
+
+**Hecho (2026-11-29), notas:** 1–3: segmentos cuantizados (`timeline.quantize`), cada pieza se corta por
+número de cuadros (`setpts=PTS-STARTPTS,fps=60,trim=end_frame=N`, audio `-t N/60`), el desenfoque va después
+del corte, el video unido se renumera (`setpts=N/(60*TB)`: los timestamps irregulares del VOD hacían que la
+salida a 60 fps repitiera un cuadro) y el audio final lleva `apad,atrim`; `verify` cuenta las muestras
+decodificadas. Compilado 1 del día 7 re-renderizado: 140.350 s video = audio, capítulo 06 del resumen OK.
+4: cadena única `audio.loudnorm()` (no hay ffmpeg 4.4 en la Mac para probarlo: el orden está en un test).
+6: marcadores CENSURAR / QUITAR MÚSICA por clip en FCPXML y xmeml (no el efecto de desenfoque todavía).
+7: `streamcut fix` / `fix_words`. 8: rutas relativas a `_trabajo/`, `rename_project`, `relink_vod`.
+9: `plan_summary`, `render_summary(chapters?)`, `export_project(format)`. 10: `project_status` avisa
+`server_outdated` y `docs/MCP.md` lo explica.
 
 ## v0.2 — primera versión funcional (checklist, en este orden)
 
@@ -80,7 +140,7 @@ python -m venv .venv && source .venv/bin/activate
 pip install -e ".[faces,dev,mcp]"      # faces = opencv-python-headless<5 (CascadeClassifier); mcp = servidor MCP
 pytest -q                              # tests (rápidos, sin media)
 streamcut doctor                       # revisa ffmpeg (libass, libx264) y la fuente
-streamcut --help                       # CLI: transcribe | candidates | faces | clips | verify | concat | doctor | mcp | ui | summary plan/render/export
+streamcut --help                       # CLI: transcribe | candidates | fix | faces | clips | verify | concat | profile | doctor | mcp | ui | summary plan/render/export
 ```
 
 Requisitos de sistema: **ffmpeg con libass y libx264** (macOS: `brew install ffmpeg-full`, keg-only → PATH),
@@ -185,7 +245,7 @@ Clip con mejor resultado: *"En búsqueda del taconcito en GTA VI"* — 78K vista
 2. ✅ Perfiles asistidos: `streamcut profile <VOD> --name X` / MCP `detect_layout` (caja de facecam + pistas de
    audio, vista previa) → `~/.streamcut/profiles/X.json`, usable como `--layout X`. Perfil del autor:
    `escena-2026-11-17`. Siguiente: posición de la cara dentro de la caja (`zoom_y`) y recortes del juego.
-3. `streamcut/mcp_server.py`: ya existe (ver `docs/MCP.md`); faltan `plan_summary`, `render_chapter`,
-   `export_fcpxml` y un `preview` en video.
+3. `streamcut/mcp_server.py`: ya existe (ver `docs/MCP.md`), con resumen y correcciones; falta un `preview`
+   en video y el efecto de desenfoque real en los proyectos editables.
 4. `skills/streamcut-editor/SKILL.md`: ya existe; mantenerla al día cuando cambien herramientas o el criterio.
 5. GUI web: primera versión hecha; siguiente: aprobar/rechazar propuestas y editar títulos desde la página.

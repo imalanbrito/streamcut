@@ -14,7 +14,8 @@ import json
 import os
 import shutil
 
-from ..audio import piece_audio
+from ..audio import exact_length, loudnorm, piece_audio
+from ..timeline import FPS, n_frames
 from ..censor import blur_filter, pad_box, piece_windows
 from ..config import CANVAS_W, Layout
 from ..media import duration, ffmpeg, filter_script_args
@@ -49,27 +50,30 @@ def cut(plan: dict, src: str, work: str, cid: str, layout: Layout, assets: str =
         if it["kind"] == "insert":
             ins = plan["inserts"][it["name"]]
             path = ins["file"] if os.path.isabs(ins["file"]) else os.path.join(assets, ins["file"])
-            d_ins = it["segs"][0][1]
+            nf = n_frames(it["segs"][0][1] - it["segs"][0][0])
+            d_ins = nf / FPS
             f = os.path.join(d, f"i{i:02d}_insert.mkv")
             ffmpeg("-i", path, "-vf", f"setpts=PTS-STARTPTS,scale=1920:1080:force_original_aspect_ratio=decrease,"
-                   f"pad=1920:1080:(ow-iw)/2:(oh-ih)/2,fps=60,trim=duration={d_ins:.3f},format=yuv420p",
+                   f"pad=1920:1080:(ow-iw)/2:(oh-ih)/2,fps={FPS},trim=end_frame={nf},format=yuv420p",
                    "-af", "asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=s16:channel_layouts=stereo,"
-                          "loudnorm=I=-14:TP=-1.5,aresample=48000,asetpts=N/SR/TB",
+                          f"{loudnorm('s16', lra=None)},{exact_length(d_ins)}",
                    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "14", "-c:a", "pcm_s16le",
-                   "-t", f"{d_ins:.3f}", f)
+                   "-t", f"{d_ins:.6f}", f)
             lst.append(f"file '{f}'")
         else:
             for j, (a, b) in enumerate(it["segs"]):
                 f = os.path.join(d, f"i{i:02d}_{j:03d}.mkv")
+                nf = n_frames(b - a)                     # whole frames: video and audio end together
+                pd = f"{nf / FPS:.6f}"
                 censor = blur_filter(piece_windows(a, b, blur), b - a, keep_box, layout.blur_summary)
-                vf = "scale=1920:1080:flags=lanczos," + (censor + "," if censor else "") + \
-                     f"fps=60,trim=duration={b - a:.3f}"
+                vf = (f"setpts=PTS-STARTPTS,scale=1920:1080:flags=lanczos,fps={FPS},trim=end_frame={nf}"
+                      + ("," + censor if censor else ""))
                 af = (f"aformat=sample_fmts=s16:sample_rates=48000:channel_layouts=stereo,"
-                      f"afade=t=in:d=0.02,afade=t=out:st={max(b - a - 0.03, 0):.3f}:d=0.03")
-                ffmpeg("-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-i", src, "-map", "0:v:0",
+                      f"afade=t=in:d=0.02,afade=t=out:st={max(nf / FPS - 0.03, 0):.3f}:d=0.03")
+                ffmpeg("-ss", f"{a:.6f}", "-t", pd, "-i", src, "-map", "0:v:0",
                        *audio_args(a, b, af), "-vf", vf,
                        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "14",
-                       "-c:a", "pcm_s16le", "-t", f"{b - a:.3f}", f)
+                       "-c:a", "pcm_s16le", "-t", pd, f)
                 lst.append(f"file '{f}'")
             if it["lead"]:
                 a0 = it["segs"][0][0]
@@ -90,7 +94,7 @@ def encode(plan: dict, work: str, cid: str, layout: Layout, assets: str) -> str:
     for i, it in enumerate(c["items"]):
         lst = os.path.join(d, f"i{i:02d}.txt")
         inputs += ["-f", "concat", "-safe", "0", "-i", lst]
-        fc.append(f"[{n_in}:v]setpts=PTS-STARTPTS,fps=60,settb=AVTB,format=yuv420p,setsar=1[v{i}]")
+        fc.append(f"[{n_in}:v]settb=AVTB,setpts=N/({FPS}*TB),format=yuv420p,setsar=1[v{i}]")
         n_in += 1
         inputs += ["-f", "concat", "-safe", "0", "-i", lst]
         fc.append(f"[{n_in}:a]asetpts=PTS-STARTPTS,aformat=sample_fmts=fltp:sample_rates=48000:"
@@ -132,15 +136,14 @@ def encode(plan: dict, work: str, cid: str, layout: Layout, assets: str) -> str:
         fc.append(f"[cc]crop={cw}:{ch}:{cx}:{cy},scale={pw}:{ph}:flags=lanczos,pad={pw + 16}:{ph + 16}:8:8:white[camp]")
         fc.append(f"[cb][camp]overlay={px}:{py}:enable='{expr}'[vcam]")
         vcur = "vcam"
-    post = [f"trim=duration={dur:.3f}", "setpts=PTS-STARTPTS", f"ass={os.path.join(d, 'subs.ass')}"]
+    post = [f"trim=end_frame={n_frames(dur)}", "setpts=PTS-STARTPTS", f"ass={os.path.join(d, 'subs.ass')}"]
     if c["dip_in"]:
         post.append("fade=t=in:st=0:d=0.3")
     if c["dip_out"]:
         post.append(f"fade=t=out:st={dur - 0.3:.3f}:d=0.3")
     post.append("format=yuv420p")
     fc.append(f"[{vcur}]" + ",".join(post) + "[vout]")
-    fc.append(f"[{acur}]atrim=duration={dur:.3f},loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,asetpts=N/SR/TB,"
-              f"aformat=sample_fmts=fltp:channel_layouts=stereo[am]")
+    fc.append(f"[{acur}]atrim=duration={dur:.6f},{loudnorm()}[am]")
     mix = ["[am]"]
     for k, (t, name, vol, trim) in enumerate(c["fx"]["sfx"]):
         inputs += ["-i", _sfx_path(assets, name)]
@@ -157,7 +160,7 @@ def encode(plan: dict, work: str, cid: str, layout: Layout, assets: str) -> str:
         afx += ",afade=t=in:d=0.15"
     if c["dip_out"]:
         afx += f",afade=t=out:st={dur - 0.2:.3f}:d=0.2"
-    fc.append("".join(mix) + afx + f",atrim=duration={dur:.3f}[aout]")
+    fc.append("".join(mix) + afx + f",{exact_length(dur)}[aout]")
     graph = os.path.join(d, "graph.txt")
     open(graph, "w").write(";\n".join(fc))
     out = os.path.join(work, f"chapter_{cid}.mp4")

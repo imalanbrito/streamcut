@@ -24,13 +24,13 @@ import tempfile
 
 import numpy as np
 
-from .audio import piece_audio
+from .audio import exact_length, loudnorm, piece_audio
 from .censor import blur_filter, force_split, output_ranges, pad_box, piece_windows
 from .config import CANVAS_H, CANVAS_W, Layout
 from .faces import crop_x
 from .media import ffmpeg, filter_script_args, wav_levels
 from .subtitles import vertical_ass
-from .timeline import map_time, tighten
+from .timeline import FPS, map_time, n_frames, quantize, split_frames, tighten
 from .verify import record as record_verify, verify
 
 CAM_H = 834                  # height of the camera band in the split layout (1080 * 272/352)
@@ -135,8 +135,8 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out: str, layou
             "layout": [[t0, t1, "S"|"Z"|"G"], ...], "blur_ranges": [[a, b], ...], "kind": "compilado"|None,
             "music_ranges": [[a, b], ...]}   (music_ranges: copyrighted music -> mic + game turned down)
     """
-    segs = tighten(clip["segs"], words, clip.get("keep", []), clip.get("sub_from", 0))
-    dur = sum(b - a for a, b in segs)
+    segs = quantize(tighten(clip["segs"], words, clip.get("keep", []), clip.get("sub_from", 0)))
+    dur = n_frames(sum(b - a for a, b in segs)) / FPS
     cam_mode = clip.get("mode") == "cam"
     blur = clip.get("blur_ranges") or []
     music = clip.get("music_ranges") or []
@@ -171,33 +171,37 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out: str, layou
         pieces = []
         for a, b in segs:
             n = max(1, int(np.ceil((b - a) / 3.5))) if cam_mode else 1
-            for j in range(n):
-                pieces.append((a + (b - a) * j / n, a + (b - a) * (j + 1) / n, j == 0, j == n - 1))
+            parts = split_frames(a, b, n)
+            for j, (pa, pb) in enumerate(parts):
+                pieces.append((pa, pb, j == 0, j == len(parts) - 1))
         lst = []
         for i, (a, b, first, last) in enumerate(pieces):
             f = os.path.join(tmp, f"{i:03d}.mkv")
-            vf = "scale=2560:1440:flags=lanczos,"
+            # timestamps reset, then cut by frame count: exact frames whatever the seek point
+            nf = n_frames(b - a)
+            d = f"{nf / FPS:.6f}"
+            vf = f"setpts=PTS-STARTPTS,scale=2560:1440:flags=lanczos,"
             if cam_mode:
                 x = crop_x(faces or {}, a, b, layout.cam_crop_w, clip.get("cam_x", 800))
                 vf += f"crop={layout.cam_crop_w}:1440:{x}:0,"
+            vf += f"fps={FPS},trim=end_frame={nf}"
             censor = blur_filter(piece_windows(a, b, blur), b - a, keep_box, layout.blur_clip)
             if censor:
-                vf += censor + ","
-            vf += f"fps=60,trim=duration={b - a:.3f}"
+                vf += "," + censor
             audio = piece_audio(piece_windows(a, b, music), b - a, layout.audio_mix_track, layout.audio_game_track,
                                 layout.audio_mic_track, layout.music_duck_db, first, last)
-            ffmpeg("-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-i", src, "-map", "0:v:0", *audio,
+            ffmpeg("-ss", f"{a:.6f}", "-t", d, "-i", src, "-map", "0:v:0", *audio,
                    "-vf", vf, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12",
-                   "-c:a", "pcm_s16le", "-t", f"{b - a:.3f}", f)
+                   "-c:a", "pcm_s16le", "-t", d, f)
             lst.append(f"file '{f}'")
         open(os.path.join(tmp, "list.txt"), "w").write("\n".join(lst) + "\n")
 
         # stage 2: layout, subtitles, loudness
-        fc = "[0:v]setpts=PTS-STARTPTS[vc];[0:a]asetpts=PTS-STARTPTS[ac];"
-        audio = (f"[ac]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,asetpts=N/SR/TB,"
-                 f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"
-                 f"afade=t=out:st={max(dur - 0.25, 0):.3f}:d=0.25[aout]")
-        tail = f"trim=duration={dur:.3f},setpts=PTS-STARTPTS,ass={ass},format=yuv420p[vout];"
+        # every piece has whole frames: number them instead of trusting the source's timestamps (a VOD's
+        # irregular ones made the 60 fps output repeat a frame -> video one frame longer than the audio)
+        fc = f"[0:v]setpts=N/({FPS}*TB)[vc];[0:a]asetpts=PTS-STARTPTS[ac];"
+        audio = (f"[ac]{loudnorm()},afade=t=out:st={max(dur - 0.25, 0):.3f}:d=0.25,{exact_length(dur)}[aout]")
+        tail = f"trim=end_frame={n_frames(dur)},setpts=PTS-STARTPTS,ass={ass},format=yuv420p[vout];"
         if cam_mode:
             fc += ("[vc]split=2[ca][cb];[ca]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
                    "boxblur=40:4,eq=brightness=-0.12[bg];[cb]scale=1080:1296:flags=lanczos[fg];"
@@ -246,7 +250,7 @@ def music_silences(clip: dict, words: list) -> list:
     """Output-time spans where the game is turned down: a pause there is a real silence, on purpose."""
     if not clip.get("music_ranges"):
         return []
-    segs = tighten(clip["segs"], words, clip.get("keep", []), clip.get("sub_from", 0))
+    segs = quantize(tighten(clip["segs"], words, clip.get("keep", []), clip.get("sub_from", 0)))
     return output_ranges(segs, clip["music_ranges"])
 
 
@@ -257,7 +261,12 @@ def render_all(clips_json: str, out_dir: str, layout: Layout, only: list | None 
     Clips go to `out_dir/NN - Title.mp4`, compilations to `out_dir/Compilados/`, temporary
     files to `out_dir/_trabajo/` (removed after each clip). Every render is verified; if any
     fails, SystemExit is raised after the batch with the list of problems."""
+    from .project import PATH_KEYS, absolute
     cfg = json.load(open(clips_json))
+    base = os.path.dirname(os.path.abspath(clips_json))
+    for k in PATH_KEYS:                        # paths may be relative to the clips.json folder
+        if cfg.get(k):
+            cfg[k] = absolute(cfg[k], base)
     words = json.load(open(cfg["words"]))
     faces = json.load(open(cfg["faces"])) if cfg.get("faces") and os.path.exists(cfg["faces"]) else {}
     faces = {float(k): v for k, v in faces.items()}

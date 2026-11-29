@@ -45,6 +45,15 @@ def main(argv=None):
     j.add_argument("files", nargs="+")
 
     sub.add_parser("doctor", help="check ffmpeg (libass, libx264), ffprobe and the subtitle font")
+    fx = sub.add_parser("fix", help="correct the transcript (saved in _trabajo/corrections.json, re-applied "
+                                    "to the original words every time)")
+    fx.add_argument("--work", required=True, help="the stream's _trabajo folder")
+    fx.add_argument("--map", nargs="*", default=[], metavar="WRONG=RIGHT",
+                    help='word or phrase -> replacement, e.g. "Veltacón=ve al tacón" ("x=" deletes x)')
+    fx.add_argument("--patch", nargs="*", default=[], metavar="TIME:WORD:NEW", help="one occurrence, e.g. 1215.8:la:")
+    fx.add_argument("--delete", nargs="*", default=[], metavar="START-END", help="remove the words in a range")
+    fx.add_argument("--insert", nargs="*", default=[], metavar="START-END:TEXT",
+                    help="replace what is said in a range, e.g. '3010-3016.5:Alex dice: ve al tacón'")
     pr = sub.add_parser("profile", help="detect the OBS scene (facecam box, audio tracks) of a recording and "
                                         "save it as a profile, with a preview image to check")
     pr.add_argument("src", help="a recording made with that OBS scene")
@@ -63,6 +72,7 @@ def main(argv=None):
     sp.add_argument("spec")
     sp.add_argument("--words", required=True)
     sp.add_argument("--out", required=True)
+    sp.add_argument("--assets", help="folder with the inserts (memes): their real length replaces the spec's dur")
     sr = ss.add_parser("render")
     sr.add_argument("plan")
     sr.add_argument("--src", required=True)
@@ -140,6 +150,21 @@ def main(argv=None):
     elif a.cmd == "mcp":
         from .mcp_server import main as serve
         serve()
+    elif a.cmd == "fix":
+        from .corrections import fix
+        from .project import to_seconds
+
+        def rng(x):
+            a0, a1 = x.split("-", 1)
+            return [to_seconds(a0), to_seconds(a1)]
+        new = {"map": dict(m.split("=", 1) for m in a.map),
+               "patches": [[to_seconds(p.split(":", 2)[0]), p.split(":", 2)[1], p.split(":", 2)[2]] for p in a.patch],
+               "delete": [rng(d) for d in a.delete],
+               "insert": [rng(i.split(":", 1)[0]) + [i.split(":", 1)[1]] for i in a.insert]}
+        r = fix(a.work, new)
+        print(f"{r['changed']} words changed, {r['words']} words; corrections: {r['corrections']}")
+        for ex in r["examples"]:
+            print(f"  {ex['t']:>9}: {ex['before']!r} -> {ex['after']!r}")
     elif a.cmd == "profile":
         from .profile import detect
         cam = tuple(int(v) for v in a.cam.split(",")) if a.cam else None
@@ -158,7 +183,7 @@ def main(argv=None):
     elif a.cmd == "summary":
         if a.step == "plan":
             from .summary.plan import build_file
-            build_file(a.spec, a.words, a.out, layout.font)
+            build_file(a.spec, a.words, a.out, layout.font, a.assets)
         elif a.step == "render":
             from .summary.render import render
             render(a.plan, a.src, a.work, a.out, layout, a.assets, a.chapters, check=not a.no_verify)

@@ -22,6 +22,7 @@ class Report:
     audio: float = 0.0
     fps: float = 60.0
     silences: list = field(default_factory=list)
+    audio_container: float | None = None        # duration the container claims (audio = decoded)
     decode_errors: str = ""
 
     @property
@@ -70,6 +71,12 @@ def parse_silences(stderr: str, total: float | None = None) -> list:
     return out
 
 
+def parse_samples(log: str) -> int | None:
+    """Decoded audio samples per channel from astats' overall "Number of samples" (last one wins)."""
+    hits = re.findall(r"Number of samples:\s*(\d+)", log)
+    return int(hits[-1]) if hits else None
+
+
 def parse_fps(rate: str) -> float:
     try:
         f = float(Fraction(rate))
@@ -106,11 +113,18 @@ def verify(path: str, check_silence: bool = True, allow_silence=None) -> Report:
     # `level` prefixes every log line with its severity, so errors are told apart from the info
     # lines that silencedetect prints
     cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-loglevel", "level+info", "-i", path]
-    if check_silence and r.audio > 0:
-        cmd += ["-af", f"silencedetect=n={SILENCE_NOISE}:d={SILENCE_MIN}"]
+    if r.audio > 0:
+        # count the decoded samples too: the container's duration can be off by an AAC frame
+        # (encoder delay), the decoded audio is what plays
+        af = [f"silencedetect=n={SILENCE_NOISE}:d={SILENCE_MIN}"] if check_silence else []
+        cmd += ["-af", ",".join(af + ["astats=metadata=0"])]
     cmd += ["-f", "null", "-"]
     p = subprocess.run(cmd, capture_output=True, text=True)
     log = p.stderr
+    rate = _float(_probe(path, "a:0", "sample_rate"))
+    samples = parse_samples(log)
+    if samples and rate:
+        r.audio_container, r.audio = r.audio, samples / rate
     if check_silence:
         r.silences = outside(parse_silences(log, r.audio or None), allow_silence or [])
     errs = [ln for ln in log.splitlines() if _is_error(ln)]
@@ -137,7 +151,8 @@ def record(work: str, rep: Report) -> None:
         data = json.load(open(path))
     except (OSError, ValueError):
         data = {}
-    data[os.path.abspath(rep.path)] = {"ok": rep.ok, "video": round(rep.video, 3), "audio": round(rep.audio, 3),
+    key = os.path.relpath(os.path.abspath(rep.path), os.path.dirname(os.path.abspath(work)))
+    data[key] = {"ok": rep.ok, "video": round(rep.video, 3), "audio": round(rep.audio, 3),
                                        "problems": rep.problems, "checked": time.time()}
     tmp = path + ".tmp"
     json.dump(data, open(tmp, "w"), ensure_ascii=False, indent=1)

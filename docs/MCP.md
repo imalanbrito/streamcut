@@ -55,6 +55,11 @@ claude mcp add streamcut --env PATH="/opt/homebrew/opt/ffmpeg-full/bin:/opt/home
 | `list_clips()` / `get_clip(id)` | Clips of the project / one clip with its transcript. |
 | `add_clip(title, segs, ...)` / `update_clip(id, changes)` / `remove_clip(id)` | Edit `clips.json`. |
 | `render_clip(id)` | Background job: render `NN - Title.mp4` and verify it. |
+| `fix_words(map?, patches?, delete?, insert?)` | Correct the transcript (kept in `_trabajo/corrections.json`, re-applied to the original every time). |
+| `rename_project(new_name)` / `relink_vod(src)` | Rename the stream folder / point to a moved VOD (paths inside the project are relative). |
+| `plan_summary(spec, assets?)` | Plan the horizontal summary; returns chapters, durations and warnings. |
+| `render_summary(chapters?)` | Background job: render the summary (or some chapters) and verify it. |
+| `export_project(format)` | Editable summary: `fcpxml` (Final Cut Pro) or `xmeml` (Premiere Pro / DaVinci Resolve). |
 
 Times are VOD seconds or `"h:mm:ss"`. Long operations return a `job_id`; poll `job_status`.
 The server instructions carry the workflow and the editorial criteria for clips.
@@ -68,6 +73,13 @@ The server instructions carry the workflow and the editorial criteria for clips.
 The agent calls `open_project`, `transcribe`, polls `job_status`, reads `candidates` and
 `search_transcript`, checks moments with `preview_range`, writes clips with `add_clip` and renders
 them with `render_clip`.
+
+## Updating streamcut
+
+The server runs renders in threads of its own process, so **changes to the package (a fix, a
+`git pull`) only apply after the client restarts the server** — in Claude Desktop, quit and open it
+again. `project_status` says `server_outdated` when the code on disk is newer than the running
+server. Don't restart while a job runs: transcriptions resume where they stopped, renders start over.
 
 ## Watching what the agent does
 

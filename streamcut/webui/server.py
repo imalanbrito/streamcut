@@ -98,7 +98,7 @@ def project_status(root: str, path: str) -> dict:
     for c, name in zip(cfg["clips"], output_names(cfg["clips"])):
         f = os.path.join(path, name)
         exists = os.path.exists(f)
-        v = ver.get(os.path.abspath(f))
+        v = ver.get(name) or ver.get(os.path.abspath(f))          # relative key (older: absolute)
         if v and exists and v.get("checked", 0) < os.path.getmtime(f) - 1:
             v = None                                  # file changed after the last check
         segs = []

@@ -25,6 +25,9 @@ use the CLI with the same files (see `docs/ARCHITECTURE.md` for `clips.json`).
 | Look at the screen | `get_frame(t)`, `preview_range(t0, t1, n)` | — |
 | Write clips | `add_clip`, `update_clip`, `remove_clip`, `list_clips`, `get_clip` | edit `clips.json` |
 | Render + verify (background) | `render_clip(id)` → `job_status(id)` | `streamcut clips` |
+| Fix the transcript (subtitles) | `fix_words(map, patches, delete, insert)` | `streamcut fix` |
+| Rename the folder / VOD moved | `rename_project(name)`, `relink_vod(src)` | — |
+| Summary: plan, render, editable project | `plan_summary(spec)`, `render_summary()`, `export_project(format)` | `streamcut summary …` |
 
 Times are VOD seconds or `"h:mm:ss"`.
 
@@ -46,8 +49,8 @@ from what they already said:
 - the game and the day number of the series (look at the existing folders in
   `~/Desktop/Streams/Clips/` to suggest the next number: "¿GTA VI día 7?");
 - the theme of the stream (`<tema>`): the milestone or running joke that defines it ("1000 seguidores",
-  "el tacón"). If they don't know yet, propose one after transcribing and rename then — before any clip
-  is rendered.
+  "el tacón"). If they don't know yet, propose one after transcribing and rename then with
+  `rename_project` (never by hand: it keeps the project working).
 
 The date is the VOD's date (its file name starts with it). If a project for that VOD already exists,
 open it instead of creating another.
@@ -56,20 +59,25 @@ open it instead of creating another.
 
 1. **Open and transcribe.** Agree on the project folder first (above). If `project_status` shows no
    transcript, start `transcribe` and poll.
-2. **Map the stream before choosing.** Read `candidates` (top 25–40), then search for the threads
+2. **Fix the transcript where it matters.** Subtitles come from it. While mapping the stream, collect
+   the words Whisper gets wrong and fix them with `fix_words` before rendering — typical for this
+   streamer: "Ve al tacón" heard as "Veltacón/Beltacón/Meltakon", "votado" as "botado", "misión" as
+   "visión", "Lucía" without the accent, "Ladies Night" as "Lady's night". Prefer `map` (all occurrences)
+   for names and catchphrases; `patches` for one-off mistakes; `insert` when the streamer reads the chat.
+3. **Map the stream before choosing.** Read `candidates` (top 25–40), then search for the threads
    that repeat through the stream (a running joke, a goal, a viewer's request, a milestone like
    follower counts). Recurring threads make the best clips: their setup and payoff are far apart in
    the VOD and only an editor can join them.
-3. **Propose before rendering.** Give the user 3–8 proposals, each with: title, why it works (hook →
+4. **Propose before rendering.** Give the user 3–8 proposals, each with: title, why it works (hook →
    story → punchline), the segments with times and what is said, estimated duration. Wait for approval
    unless they told you to go ahead.
-4. **Write the clip** with `add_clip`, including a `description` (see below). Check `list_clips` →
+5. **Write the clip** with `add_clip`, including a `description` (see below). Check `list_clips` →
    `duration_estimate` (after silence trimming) is 40–65 s; adjust segments if not.
-5. **Look before rendering**: `preview_range` over each segment. Check for nudity, full names of chat
+6. **Look before rendering**: `preview_range` over each segment. Check for nudity, full names of chat
    users on screen, and copyrighted music (in-game radio on screen, YouTube, a song the streamer names
    or sings along to). Fix nudity and names with `blur_ranges`; fix music with `music_ranges` (the game
    audio is turned down there and the voice kept). Move the segment only if neither works.
-6. **Render and verify.** `render_clip` → `job_status`. A clip is done only when `ok` is true; if
+7. **Render and verify.** `render_clip` → `job_status`. A clip is done only when `ok` is true; if
    verification fails (A/V mismatch, silence, decode errors), fix the clip (usually a segment that is
    silent or too short) and render again. Report the file names to the user.
 
@@ -135,7 +143,14 @@ the best clip lacked; it matters as much as the punchline.
 
 The horizontal summary is planned from a spec (chapters of VOD ranges + effects in VOD time: stickers,
 sound effects, camera pop-ups, zooms, a recurring meme) — see `examples/summary.example.json`:
-`streamcut summary plan` → `summary render` → `summary export --format fcpxml` (Final Cut Pro) or
-`--format xmeml` (Premiere Pro / DaVinci Resolve, captions as `.srt`). Stickers are short, uppercase,
+`plan_summary(spec, assets)` (check the chapter durations and warnings) → `render_summary()` (job;
+`render_summary(["03"])` to try one chapter) → `export_project("fcpxml")` for Final Cut Pro or
+`export_project("xmeml")` for Premiere Pro / DaVinci Resolve. Put the censored ranges in the spec's `blur`
+and copyrighted music in `music`; the editable projects mark both on the timeline. Stickers are short, uppercase,
 funny reframings of what was said ("UBICACIÓN: EL TACÓN"); one every 10–20 s at most; sound effects
 only on punchlines.
+
+## If something in streamcut was fixed meanwhile
+
+The MCP server only loads new code when the app restarts. If `project_status` shows
+`server_outdated`, tell the user to restart the app (Claude Desktop) once no job is running.

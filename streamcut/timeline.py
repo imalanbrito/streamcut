@@ -67,3 +67,32 @@ def chunk(words, max_words=3, max_chars=16, max_gap=0.6):
 def ass_time(t: float) -> str:
     t = max(t, 0)
     return f"{int(t // 3600)}:{int(t % 3600 // 60):02d}:{t % 60:05.2f}"
+
+
+FPS = 60
+
+
+def n_frames(d: float, fps: int = FPS) -> int:
+    """Whole frames in `d` seconds (nearest)."""
+    return int(round(d * fps))
+
+
+def quantize(segs, fps: int = FPS) -> list:
+    """Make every segment last a whole number of frames: b = a + round((b - a) * fps) / fps.
+    Video is cut in frames and audio in samples; a segment that is not a whole number of frames
+    leaves video and audio up to half a frame apart, and that adds up over many cuts. Segments
+    shorter than one frame are dropped."""
+    out = []
+    for a, b in segs:
+        n = n_frames(b - a, fps)
+        if n >= 1:
+            out.append([round(a, 6), round(a + n / fps, 6)])
+    return out
+
+
+def split_frames(a: float, b: float, parts: int, fps: int = FPS) -> list:
+    """Split [a, b] (a whole number of frames) into `parts` pieces of whole frames."""
+    n = n_frames(b - a, fps)
+    parts = max(1, min(parts, n))
+    cuts = [round(n * k / parts) for k in range(parts + 1)]
+    return [[round(a + cuts[k] / fps, 6), round(a + cuts[k + 1] / fps, 6)] for k in range(parts)]
