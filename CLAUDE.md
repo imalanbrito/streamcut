@@ -44,6 +44,17 @@ Hoy el modo es *streamer*; después vendrán vlog, podcast y tutorial (ver `docs
 - La tarea principal es la **v0.2 = primera versión funcional** (checklist abajo): que el autor pueda
   procesar un stream nuevo en su Mac solo con el CLI, sin scripts sueltos.
 
+## Uso general (regla, desde 2026-11-30)
+
+streamcut, el servidor MCP y la skill son **para cualquier creador**. Todo lo del autor (idioma, carpetas
+`~/Desktop/Streams/...`, formato "dia N (tema)", títulos de ejemplo, métricas del canal, errores típicos de
+transcripción, perfil de OBS) vive en **su perfil de creador** `~/.streamcut/creator.json` (fuera del repo;
+`streamcut/creator.py`, `docs/CREATOR.md`), nunca en el código, la skill ni la documentación que se distribuye.
+`tests/test_generic.py` falla si se cuela algo personal: si agregas una función pensando en el autor, su
+configuración va al perfil de creador (o al perfil de OBS) y el texto genérico va en la skill. Ejemplos de otros
+creadores: `examples/creators/`; `tests/test_creator.py` prueba de punta a punta un segundo creador (inglés,
+otra escena de OBS, otras carpetas). Este CLAUDE.md sí puede tener datos del autor (es su guía de desarrollo).
+
 ## v0.3.1 — bugs del día 8 (2026-11-28), primer stream completo con la v0.3 por MCP
 
 Clips y compilado pasaron `verify` a la primera; `rename_project`, `fix_words`, `plan_summary`,

@@ -86,8 +86,6 @@ class Timeline:
         return None
 
 
-CENSOR_LABEL = "CENSURAR: desenfocar el juego (la cámara queda nítida)"
-MUSIC_LABEL = "QUITAR MÚSICA: bajar el audio del juego (dejar la voz)"
 
 
 def vod_spans(pieces: list, ranges, fps: int = FPS) -> list:
@@ -108,8 +106,11 @@ def vod_spans(pieces: list, ranges, fps: int = FPS) -> list:
     return out
 
 
-def build(plan: dict, spec: dict, words: list, sfx_resolver=None, fps: int = FPS) -> Timeline:
-    """`sfx_resolver(name) -> (path, seconds)`; raises FileNotFoundError if the sound is missing."""
+def build(plan: dict, spec: dict, words: list, sfx_resolver=None, fps: int = FPS, lang: str | None = None) -> Timeline:
+    """`sfx_resolver(name) -> (path, seconds)`; raises FileNotFoundError if the sound is missing.
+    `lang`: language of the markers streamcut adds ("en", "es"; default: the creator profile's)."""
+    from ..creator import labels
+    L = labels(lang)
     import math
 
     def fr(t):
@@ -128,7 +129,7 @@ def build(plan: dict, spec: dict, words: list, sfx_resolver=None, fps: int = FPS
     chapter_marks = []
     for c in plan["chapters"]:
         scene += 1
-        chapter_marks.append((off, c.get("title") or f"Capítulo {int(c['id'])}"))
+        chapter_marks.append((off, c.get("title") or L["chapter"].format(n=int(c["id"]))))
         for i, it in enumerate(c["items"]):
             if i and (it["trans"] or it["kind"] == "insert" or c["items"][i - 1]["kind"] == "insert"):
                 scene += 1
@@ -223,14 +224,14 @@ def build(plan: dict, spec: dict, words: list, sfx_resolver=None, fps: int = FPS
             tl.titles.append(Title(s, end - s, e["text"], kind, nxt()))
         elif kind in ("zoom", "cam"):
             end = snap(e["t1"], False) or (s + fr(e["t1"] - t0))
-            label = e.get("label") or ("ZOOM" if kind == "zoom" else "CÁMARA EN GRANDE (reacción)")
+            label = e.get("label") or (L["zoom"] if kind == "zoom" else L["cam"])
             tl.markers.append(Marker(s, max(end - s, 1), label, "todo", nxt()))
     for e in spec.get("todo_markers", []):
         s = snap(e["t"], True) or snap(e["t"], False)
         if s is not None:
             tl.markers.append(Marker(min(s, tl.total - 1), 1, e["text"], "todo", nxt()))
     # what the rendered video does but the editable project can't carry: mark it on the timeline
-    for key, label in (("blur", CENSOR_LABEL), ("music", MUSIC_LABEL)):
+    for key, label in (("blur", L["censor"]), ("music", L["music"])):
         for off, dur in vod_spans(tl.pieces, plan.get(key) or spec.get(key) or [], fps):
             tl.markers.append(Marker(off, dur, label, "todo", nxt()))
     for at, title in chapter_marks:
@@ -243,7 +244,7 @@ def build(plan: dict, spec: dict, words: list, sfx_resolver=None, fps: int = FPS
     except (FileNotFoundError, TypeError):
         whoosh = None
     for at in tl.transitions:
-        tl.markers.append(Marker(at, 1, "TRANSICIÓN + whoosh", "note", nxt()))
+        tl.markers.append(Marker(at, 1, L["transition"], "note", nxt()))
         if whoosh:
             add_sfx(max(at - fr(0.15), 0), whoosh)
     return tl

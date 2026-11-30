@@ -1,0 +1,35 @@
+{
+ "_comment": "Example creator profile (copy to ~/.streamcut/creator.json and edit). An English-speaking variety streamer.",
+ "name": "Example: English variety streamer",
+ "language": "en",
+ "ui_language": "en",
+ "audience": "English-speaking, US/UK, 16-28, cozy and horror games",
+ "platforms": [
+  "YouTube Shorts",
+  "TikTok"
+ ],
+ "clips_root": "~/Videos/Clips",
+ "folder_pattern": "{date} {theme}",
+ "summary_file": "Highlights {date}.mp4",
+ "editable_name": "Highlights {date} (editable)",
+ "obs_profile": "example-topright",
+ "clip_length": [
+  25,
+  45
+ ],
+ "title_style": "Lowercase, deadpan, under 8 words.",
+ "title_examples": [
+  "i was not ready for the basement",
+  "chat chose the worst door"
+ ],
+ "description_style": "One line, one question for the comments, 3 hashtags.",
+ "hashtags": [
+  "#horrorgames",
+  "#streamer",
+  "#shorts"
+ ],
+ "editorial_notes": "Jump scares work best when the clip opens one second before them.",
+ "corrections_map": {
+  "for night": "Fortnite"
+ }
+}

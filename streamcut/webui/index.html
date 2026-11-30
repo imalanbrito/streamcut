@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -122,11 +122,10 @@ summary { cursor: pointer; color: var(--muted) }
 <body>
 <aside>
   <div class="brand"><i></i>streamcut</div>
-  <ul class="plist" id="plist"><li class="empty">Buscando proyectos…</li></ul>
+  <ul class="plist" id="plist"><li class="empty">…</li></ul>
 </aside>
 <main id="main">
-  <p class="empty">Elige un stream de la lista. Un proyecto aparece aquí cuando el agente (o <code>open_project</code>)
-  crea <code>_trabajo/project.json</code> en la carpeta del stream.</p>
+  <p class="empty" id="pick"></p>
 </main>
 <div class="tip" id="tip" hidden></div>
 
@@ -139,6 +138,10 @@ const dur = s => s == null ? "—" : s < 60 ? `${s.toFixed(1)} s` : `${Math.floo
 const COLORS = ["#7b5cff", "#e2457a", "#1d9bf0", "#20a36b", "#f08c00", "#a149c9", "#0fa3a3", "#d6336c"];
 const color = i => COLORS[i % COLORS.length];
 
+// texts in the creator's ui_language (creator profile); English by default
+const STRINGS = {en: {"noProjects": "No projects yet.", "clips": "clips", "noTranscript": "no transcript", "running": "running", "loading": "Loading…", "jobs": "Jobs", "timeline": "VOD timeline", "clipsH": "Clips", "transcript": "Transcript", "clickHint": "Click a stretch of the timeline or a clip segment.", "words": "words", "transcribing": "transcribing", "duration": "duration", "obsScene": "OBS scene", "transcriptLbl": "transcript", "nothingRunning": "Nothing running.", "done": "done", "failed": "failed", "interrupted": "interrupted", "verification": "Verification", "rendering": "rendering…", "notRendered": "not rendered", "notVerified": "not verified", "verified": "verified", "verifyFailed": "verify failed", "noClips": "No clips yet.", "notYetRendered": "not<br>rendered yet", "compilation": "compilation", "segments": "segments", "censored": "censored", "noMusic": "no music", "noMusicTip": "Copyrighted music: the game is turned down there", "viewers": "viewer counter", "viewersTip": "Shows the Twitch viewer counter top right", "copyDesc": "Copy description", "noDesc": "No description to post.", "segsSaid": "Segments and what is said", "noVoice": "(no voice)", "unknownDur": "Unknown VOD duration.", "timelineAria": "VOD timeline with each clip's segments", "reaction": "reaction", "legend": "yellow = loud mic reactions · each row = one clip", "copied": "Copied", "selected": "Selected: ⌘C", "nothingSaid": "Nothing is said here.", "searching": "Looking for projects…", "pick": "Pick a stream from the list. A project shows up here when the agent (or <code>open_project</code>) creates <code>_trabajo/project.json</code> in the stream folder."},
+                 es: {"noProjects": "No hay proyectos todavía.", "clips": "clips", "noTranscript": "sin transcripción", "running": "en curso", "loading": "Cargando…", "jobs": "Trabajos", "timeline": "Línea de tiempo del VOD", "clipsH": "Clips", "transcript": "Transcripción", "clickHint": "Haz clic en un tramo de la línea de tiempo o en un segmento de un clip.", "words": "palabras", "transcribing": "transcribiendo", "duration": "duración", "obsScene": "escena OBS", "transcriptLbl": "transcripción", "nothingRunning": "Nada en curso.", "done": "listo", "failed": "falló", "interrupted": "interrumpido", "verification": "Verificación", "rendering": "renderizando…", "notRendered": "sin render", "notVerified": "sin verificar", "verified": "verificado", "verifyFailed": "falló verify", "noClips": "Todavía no hay clips.", "notYetRendered": "aún sin<br>renderizar", "compilation": "compilado", "segments": "segmentos", "censored": "censura", "noMusic": "sin música", "noMusicTip": "Música con derechos: el juego se baja en esos tramos", "viewers": "contador de espectadores", "viewersTip": "Muestra el contador de espectadores de Twitch arriba a la derecha", "copyDesc": "Copiar descripción", "noDesc": "Sin descripción para publicar.", "segsSaid": "Segmentos y lo que se dice", "noVoice": "(sin voz)", "unknownDur": "Duración del VOD desconocida.", "timelineAria": "Línea de tiempo del VOD con los tramos de cada clip", "reaction": "reacción", "legend": "amarillo = reacciones fuertes del micrófono · cada fila = un clip", "copied": "Copiada", "selected": "Seleccionada: ⌘C", "nothingSaid": "No se dice nada en este tramo.", "searching": "Buscando proyectos…", "pick": "Elige un stream de la lista. Un proyecto aparece aquí cuando el agente (o <code>open_project</code>) crea <code>_trabajo/project.json</code> en la carpeta del stream."}};
+let LANG = "en", T = STRINGS.en;
 let current = null, cands = null, lastSig = {}, transcriptFor = null;
 try { current = localStorage.getItem("streamcut.project") } catch (e) {}
 
@@ -153,13 +156,13 @@ async function api(path) {
 async function loadProjects() {
   let list;
   try { list = await api("/api/projects") } catch (e) { $("#plist").innerHTML = `<li class="empty">${esc(e.message)}</li>`; return }
-  if (!list.length) { $("#plist").innerHTML = '<li class="empty">No hay proyectos todavía.</li>'; return }
+  if (!list.length) { $("#plist").innerHTML = `<li class="empty">${T.noProjects}</li>`; return }
   list.sort((a, b) => b.updated - a.updated);
   if (!current || !list.some(p => p.id === current)) select(list[0].id, false);
   $("#plist").innerHTML = list.map(p => `<li><button data-id="${esc(p.id)}" aria-current="${p.id === current}">
     <span class="pn">${esc(p.name)}</span>${p.parent ? `<span class="pp">${esc(p.parent)}</span>` : ""}
-    <span class="pm"><span>${p.rendered}/${p.n_clips} clips</span>${p.transcript ? "" : "<span>sin transcripción</span>"}
-    ${p.running ? `<span class="pill run">${p.running} en curso</span>` : ""}</span></button></li>`).join("");
+    <span class="pm"><span>${p.rendered}/${p.n_clips} ${T.clips}</span>${p.transcript ? "" : `<span>${T.noTranscript}</span>`}
+    ${p.running ? `<span class="pill run">${p.running} ${T.running}</span>` : ""}</span></button></li>`).join("");
 }
 $("#plist").addEventListener("click", e => { const b = e.target.closest("button[data-id]"); if (b) select(b.dataset.id) });
 
@@ -167,7 +170,7 @@ function select(id, refresh = true) {
   current = id; cands = null; lastSig = {}; transcriptFor = null;
   try { localStorage.setItem("streamcut.project", id) } catch (e) {}
   document.querySelectorAll("#plist button").forEach(b => b.setAttribute("aria-current", b.dataset.id === id));
-  $("#main").innerHTML = '<p class="empty">Cargando…</p>';
+  $("#main").innerHTML = `<p class="empty">${T.loading}</p>`;
   if (refresh) loadStatus();
 }
 
@@ -175,10 +178,10 @@ function select(id, refresh = true) {
 function skeleton() {
   $("#main").innerHTML = `
     <header><div class="parent" id="pparent"></div><h1 id="ptitle"></h1><div class="meta" id="pmeta"></div></header>
-    <section><h2>Trabajos</h2><div class="jobs" id="jobs"></div></section>
-    <section><h2>Línea de tiempo del VOD</h2><div class="card tl" id="tl"></div></section>
-    <section><h2>Clips</h2><div class="clips" id="clips"></div></section>
-    <section><h2>Transcripción</h2><div class="card tr" id="tr"><p class="hint">Haz clic en un tramo de la línea de tiempo o en un segmento de un clip.</p></div></section>`;
+    <section><h2>${T.jobs}</h2><div class="jobs" id="jobs"></div></section>
+    <section><h2>${T.timeline}</h2><div class="card tl" id="tl"></div></section>
+    <section><h2>${T.clipsH}</h2><div class="clips" id="clips"></div></section>
+    <section><h2>${T.transcript}</h2><div class="card tr" id="tr"><p class="hint">${T.clickHint}</p></div></section>`;
 }
 
 async function loadStatus() {
@@ -190,11 +193,11 @@ async function loadStatus() {
   $("#ptitle").textContent = st.name;
   $("#pparent").textContent = st.parent || "";
   const tr = st.transcript;
-  const trText = tr.present ? `<b>${tr.words.toLocaleString("es-MX")}</b> palabras`
-    : tr.progress ? `transcribiendo ${Math.round(tr.progress.fraction * 100)} %` : "sin transcripción";
+  const trText = tr.present ? `<b>${tr.words.toLocaleString(LANG)}</b> ${T.words}`
+    : tr.progress ? `${T.transcribing} ${Math.round(tr.progress.fraction * 100)} %` : T.noTranscript;
   $("#pmeta").innerHTML = `<span>VOD <b>${esc((st.src || "").split("/").pop())}</b></span>
-    <span>duración <b>${st.duration_hms || "—"}</b></span><span>escena OBS <b>${esc(st.layout)}</b></span>
-    <span>transcripción: ${trText}</span>`;
+    <span>${T.duration} <b>${st.duration_hms || "—"}</b></span><span>${T.obsScene} <b>${esc(st.layout)}</b></span>
+    <span>${T.transcriptLbl}: ${trText}</span>`;
   renderJobs(st);
   renderClips(st);
   if (!cands && tr.present) { cands = []; api(`/api/project/${encodeURIComponent(current)}/candidates`).then(c => { cands = c; renderTimeline(st) }).catch(() => {}) }
@@ -203,13 +206,13 @@ async function loadStatus() {
 
 function renderJobs(st) {
   const jobs = st.jobs.filter(j => j.state === "running" || (st.now - (j.finished || j.started)) < 3600).slice(0, 6);
-  if (!jobs.length) { $("#jobs").innerHTML = '<p class="empty" style="padding:0">Nada en curso.</p>'; return }
+  if (!jobs.length) { $("#jobs").innerHTML = `<p class="empty" style="padding:0">${T.nothingRunning}</p>`; return }
   $("#jobs").innerHTML = jobs.map(j => {
     const run = j.state === "running";
     const prog = run && j.kind === "transcribe" ? st.transcript.progress : null;
-    const pill = {running: '<span class="pill run">en curso</span>', done: '<span class="pill ok">listo</span>',
-      failed: '<span class="pill bad">falló</span>', interrupted: '<span class="pill warn">interrumpido</span>'}[j.state] || "";
-    const res = j.result && j.result.ok === false ? `<div class="err">Verificación: ${esc((j.result.problems || []).join("; "))}</div>` : "";
+    const pill = {running: `<span class="pill run">${T.running}</span>`, done: `<span class="pill ok">${T.done}</span>`,
+      failed: `<span class="pill bad">${T.failed}</span>`, interrupted: `<span class="pill warn">${T.interrupted}</span>`}[j.state] || "";
+    const res = j.result && j.result.ok === false ? `<div class="err">${T.verification}: ${esc((j.result.problems || []).join("; "))}</div>` : "";
     return `<div class="card job"><span class="jl">${esc(j.label || j.kind)}</span>
       <span class="jt">${pill} ${dur(j.elapsed || 0)}${prog ? ` · ${hms(prog.done)} / ${hms(prog.total)}` : ""}</span>
       ${run ? `<div class="bar ${prog ? "" : "ind"}"><i style="${prog ? `width:${prog.fraction * 100}%` : ""}"></i></div>` : ""}
@@ -218,15 +221,15 @@ function renderJobs(st) {
 }
 
 function verifyPill(c) {
-  if (c.rendering) return '<span class="pill run">renderizando…</span>';
-  if (!c.url) return '<span class="pill idle">sin render</span>';
-  if (!c.verify) return '<span class="pill warn">sin verificar</span>';
-  return c.verify.ok ? '<span class="pill ok">verificado</span>' : '<span class="pill bad">falló verify</span>';
+  if (c.rendering) return `<span class="pill run">${T.rendering}</span>`;
+  if (!c.url) return `<span class="pill idle">${T.notRendered}</span>`;
+  if (!c.verify) return `<span class="pill warn">${T.notVerified}</span>`;
+  return c.verify.ok ? `<span class="pill ok">${T.verified}</span>` : `<span class="pill bad">${T.verifyFailed}</span>`;
 }
 
 function renderClips(st) {
   const box = $("#clips");
-  if (!st.clips.length) { box.innerHTML = '<p class="empty" style="padding:0">Todavía no hay clips.</p>'; lastSig = {}; return }
+  if (!st.clips.length) { box.innerHTML = `<p class="empty" style="padding:0">${T.noClips}</p>`; lastSig = {}; return }
   const ids = st.clips.map(c => c.id);
   [...box.children].forEach(el => { if (!ids.includes(el.dataset.id)) el.remove() });
   st.clips.forEach((c, i) => {
@@ -236,21 +239,21 @@ function renderClips(st) {
     lastSig[c.id] = sig;
     const real = c.verify ? c.verify.video : null;
     const html = `
-      <div class="vid">${c.rendering ? "renderizando…" : c.url ? `<video controls preload="metadata" src="${c.url}?v=${Math.round(c.mtime)}"></video>` : "aún sin<br>renderizar"}</div>
+      <div class="vid">${c.rendering ? T.rendering : c.url ? `<video controls preload="metadata" src="${c.url}?v=${Math.round(c.mtime)}"></video>` : T.notYetRendered}</div>
       <div class="cb">
         <h3>${esc(c.title)}</h3>
         <div class="file">${esc(c.file)}</div>
-        <div class="chips">${verifyPill(c)}${c.kind === "compilado" ? '<span class="chip">compilado</span>' : ""}
-          <span class="chip"><span class="swatch" style="background:${color(i)}"></span> ${c.segs.length} segmentos</span>
+        <div class="chips">${verifyPill(c)}${c.kind === "compilado" ? `<span class="chip">${T.compilation}</span>` : ""}
+          <span class="chip"><span class="swatch" style="background:${color(i)}"></span> ${c.segs.length} ${T.segments}</span>
           <span class="chip">${real ? dur(real) : `≈ ${dur(c.duration_estimate)}`}</span>
-          ${c.blur.length ? `<span class="chip">censura ×${c.blur.length}</span>` : ""}
-          ${c.music.length ? `<span class="chip" title="Música con derechos: el juego se baja en esos tramos">sin música ×${c.music.length}</span>` : ""}
-          ${c.viewer_count ? '<span class="chip" title="Muestra el contador de espectadores de Twitch arriba a la derecha">contador de espectadores</span>' : ""}</div>
-        ${c.description ? `<div class="desc"><p>${esc(c.description)}</p><button type="button" class="copy" data-copy="${esc(c.description)}">Copiar descripción</button></div>`
-          : '<p class="nodesc">Sin descripción para publicar.</p>'}
+          ${c.blur.length ? `<span class="chip">${T.censored} ×${c.blur.length}</span>` : ""}
+          ${c.music.length ? `<span class="chip" title="${T.noMusicTip}">${T.noMusic} ×${c.music.length}</span>` : ""}
+          ${c.viewer_count ? `<span class="chip" title="${T.viewersTip}">${T.viewers}</span>` : ""}</div>
+        ${c.description ? `<div class="desc"><p>${esc(c.description)}</p><button type="button" class="copy" data-copy="${esc(c.description)}">${T.copyDesc}</button></div>`
+          : `<p class="nodesc">${T.noDesc}</p>`}
         ${c.verify && !c.verify.ok ? `<ul class="problems">${c.verify.problems.map(p => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}
-        <details><summary>Segmentos y lo que se dice</summary><ul class="segs">${c.segs.map(s =>
-          `<li><button data-t0="${s.a}" data-t1="${s.b}">${hms(s.a)} → ${hms(s.b)}</button><span>${esc(s.text) || "<i>(sin voz)</i>"}</span></li>`).join("")}</ul></details>
+        <details><summary>${T.segsSaid}</summary><ul class="segs">${c.segs.map(s =>
+          `<li><button data-t0="${s.a}" data-t1="${s.b}">${hms(s.a)} → ${hms(s.b)}</button><span>${esc(s.text) || `<i>${T.noVoice}</i>`}</span></li>`).join("")}</ul></details>
       </div>`;
     if (!el) { el = document.createElement("article"); el.className = "card clip"; el.dataset.id = c.id; box.appendChild(el) }
     const v = el.querySelector("video");
@@ -267,17 +270,17 @@ function tickLabel(t) {
 function renderTimeline(st) {
   const box = $("#tl");
   const D = st.duration;
-  if (!D) { box.innerHTML = '<p class="empty">Duración del VOD desconocida.</p>'; return }
+  if (!D) { box.innerHTML = `<p class="empty">${T.unknownDur}</p>`; return }
   const W = Math.max(box.clientWidth - 32, 300), rowH = 14, top = 30;
   const rows = st.clips.length;
   const H = top + Math.max(rows, 1) * (rowH + 6) + 18;
   const x = t => (t / D) * W;
-  let svg = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Línea de tiempo del VOD con los tramos de cada clip">`;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${T.timelineAria}">`;
   const step = D > 7200 ? 1800 : D > 1800 ? 600 : 300;
   for (let t = 0; t <= D; t += step) svg += `<line class="tick" x1="${x(t)}" x2="${x(t)}" y1="14" y2="${H - 14}"/>
     <text class="lbl" x="${x(t) + 3}" y="10">${tickLabel(t)}</text>`;
   (cands || []).forEach(c => { const h = Math.min(12, 3 + c.score * 2);
-    svg += `<rect class="cand seg" data-t0="${c.t - 20}" data-t1="${c.t + 20}" data-tip="${esc(hms(c.t) + " · reacción · " + c.text.slice(0, 110))}" x="${x(c.t) - 1.5}" y="${top - 6 - h}" width="3" height="${h}" rx="1"/>` });
+    svg += `<rect class="cand seg" data-t0="${c.t - 20}" data-t1="${c.t + 20}" data-tip="${esc(hms(c.t) + " · " + T.reaction + " · " + c.text.slice(0, 110))}" x="${x(c.t) - 1.5}" y="${top - 6 - h}" width="3" height="${h}" rx="1"/>` });
   st.clips.forEach((c, i) => {
     const y = top + i * (rowH + 6);
     svg += `<line class="tick" x1="0" x2="${W}" y1="${y + rowH / 2}" y2="${y + rowH / 2}" stroke-dasharray="2 4"/>`;
@@ -287,7 +290,7 @@ function renderTimeline(st) {
         data-t0="${s.a}" data-t1="${s.b}" data-tip="${esc(c.title + " · " + hms(s.a) + " → " + hms(s.b))}"/>`;
     });
   });
-  svg += `<text class="lbl" x="0" y="${H - 2}">amarillo = reacciones fuertes del micrófono · cada fila = un clip</text></svg>`;
+  svg += `<text class="lbl" x="0" y="${H - 2}">${T.legend}</text></svg>`;
   box.innerHTML = svg;
 }
 
@@ -295,10 +298,10 @@ function renderTimeline(st) {
 document.addEventListener("click", async e => {
   const cp = e.target.closest("[data-copy]");
   if (cp) {
-    try { await navigator.clipboard.writeText(cp.dataset.copy); cp.textContent = "Copiada" }
+    try { await navigator.clipboard.writeText(cp.dataset.copy); cp.textContent = T.copied }
     catch (err) { const r = document.createRange(); r.selectNodeContents(cp.previousElementSibling);
-                  getSelection().removeAllRanges(); getSelection().addRange(r); cp.textContent = "Seleccionada: ⌘C" }
-    setTimeout(() => { cp.textContent = "Copiar descripción" }, 1800);
+                  getSelection().removeAllRanges(); getSelection().addRange(r); cp.textContent = T.selected }
+    setTimeout(() => { cp.textContent = T.copyDesc }, 1800);
     return;
   }
   const b = e.target.closest("[data-t0]");
@@ -316,17 +319,25 @@ async function showTranscript(t0, t1) {
   transcriptFor = [t0, t1];
   const box = $("#tr");
   if (!box) return;
-  box.innerHTML = '<p class="hint">Cargando…</p>';
+  box.innerHTML = `<p class="hint">${T.loading}</p>`;
   try {
     const lines = await api(`/api/project/${encodeURIComponent(current)}/transcript?t0=${t0}&t1=${t1}`);
     box.innerHTML = `<p class="hint">${hms(t0)} → ${hms(t1)}</p>` + (lines.length ? lines.map(l =>
-      `<p><span class="t">${hms(l.s)}</span><span>${esc(l.text)}</span></p>`).join("") : '<p class="hint">No se dice nada en este tramo.</p>');
+      `<p><span class="t">${hms(l.s)}</span><span>${esc(l.text)}</span></p>`).join("") : `<p class="hint">${T.nothingSaid}</p>`);
     box.scrollIntoView({behavior: "smooth", block: "nearest"});
   } catch (e) { box.innerHTML = `<p class="hint">${esc(e.message)}</p>` }
 }
 
 addEventListener("resize", () => { if (current) loadStatus() });
-loadProjects().then(loadStatus);
+async function init() {
+  try { const cfg = await api("/api/config"); if (STRINGS[cfg.ui_language]) { LANG = cfg.ui_language; T = STRINGS[LANG] } } catch (e) {}
+  document.documentElement.lang = LANG;
+  $("#pick").innerHTML = T.pick;
+  $("#plist").innerHTML = `<li class="empty">${T.searching}</li>`;
+  await loadProjects();
+  loadStatus();
+}
+init();
 setInterval(loadStatus, 2500);
 setInterval(loadProjects, 10000);
 </script>

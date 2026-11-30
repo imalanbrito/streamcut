@@ -43,6 +43,7 @@ claude mcp add streamcut --env PATH="/opt/homebrew/opt/ffmpeg-full/bin:/opt/home
 | Tool | What it does |
 |---|---|
 | `detect_layout(src, name, candidate?, cam?)` | Once per OBS scene: detect the facecam box and the audio tracks, save profile `name`, return a preview image to check. |
+| `creator_profile()` / `save_creator_profile(fields)` | Who is editing (language, folders, title style, channel notes, usual fixes); onboarding when it's missing. See `docs/CREATOR.md`. |
 | `open_project(out_dir, src?, layout?)` | Open or create the project of one stream. `out_dir` is the stream's output folder; working files go to `out_dir/_trabajo`. |
 | `project_status()` | VOD, transcript, clips (estimated duration, rendered or not), running jobs. |
 | `transcribe(model?, language?, force?)` | Background job: mic track → `words.json` (~10 min for 3 h). Resumes an interrupted run; skips a complete one unless `force`. |
@@ -66,11 +67,11 @@ The server instructions carry the workflow and the editorial criteria for clips.
 
 ## Example session
 
-> Abre el proyecto del stream de hoy (`~/Desktop/Streams/Clips/2026-11-23 Juego dia 7`, VOD
-> `~/Desktop/Streams/VODs/2026-11-23 15-00-00.mp4`, layout `examples/layout.2026-11-17.json`),
-> transcríbelo y propón 5 clips. Renderiza los que te apruebe.
+> Today's stream is `~/Videos/VODs/2026-11-23 15-00-00.mp4`. Transcribe it and propose 5 clips;
+> render the ones I approve.
 
-The agent calls `open_project`, `transcribe`, polls `job_status`, reads `candidates` and
+The agent reads `creator_profile` (and, the first time, asks the creator for the missing fields and
+saves them), names the project folder with the creator's pattern, calls `open_project`, `transcribe`, polls `job_status`, reads `candidates` and
 `search_transcript`, checks moments with `preview_range`, writes clips with `add_clip` and renders
 them with `render_clip`.
 
@@ -83,7 +84,7 @@ server. Don't restart while a job runs: transcriptions resume where they stopped
 
 ## Watching what the agent does
 
-Run `streamcut ui ~/Desktop/Streams/Clips` in a terminal and keep the page open next to Claude
+Run `streamcut ui <clips folder>` (the creator's `clips_root`) in a terminal and keep the page open next to Claude
 Desktop. It lists every stream folder with a project, and for the selected one shows the clips (with
 a player and the verification result), running jobs (transcription progress, renders), a timeline of
 the VOD with each clip's segments and the loud reactions, and the transcript of any segment you click.

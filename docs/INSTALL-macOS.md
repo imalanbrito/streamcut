@@ -54,14 +54,15 @@ bloque que faltaba; si ya estaba completa no repite nada (`--force` empieza de c
 
 ## 4. Flujo de un stream nuevo
 
-`L` es el perfil de la escena de OBS (facecam desde el 2026-11-17). Entre `candidates` y `clips` se
-escribe `$OUT/_trabajo/clips.json` (formato en `docs/ARCHITECTURE.md`).
+Primero, una sola vez: el perfil de creador (`streamcut creator --set language=es clips_root=~/Videos/Clips`,
+ver `docs/CREATOR.md`) y el perfil de tu escena de OBS (`streamcut profile <una grabación> --name mi-escena`).
+`L` es ese perfil de OBS. Entre `candidates` y `clips` se escribe `$OUT/_trabajo/clips.json` (formato en
+`docs/ARCHITECTURE.md`).
 
 ```bash
-S=~/Desktop/Streams
-SRC="$S/VODs/2026-11-22 14-55-53.mp4"
-OUT="$S/Clips/2026-11-22 Juego dia 1"
-L=examples/layout.2026-11-17.json
+SRC=~/Videos/VODs/2026-11-22\ 14-55-53.mp4
+OUT=~/Videos/Clips/2026-11-22\ mi-tema
+L=mi-escena
 
 streamcut --layout $L transcribe "$SRC" --work "$OUT/_trabajo"
 streamcut --layout $L candidates --work "$OUT/_trabajo" --top 30

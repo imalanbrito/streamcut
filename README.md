@@ -79,6 +79,13 @@ streamcut --layout $L summary fcpxml work/plan.json --spec summary.json --words 
 and inserts (memes, intros). **No media is included in this repository** — bring your own and
 mind the copyright of anything you publish.
 
+## Your creator profile
+
+streamcut and its editorial skill are the same for every creator; what is yours — language, where clips
+go and how stream folders are named, title style, what worked on your channel, words the transcriber
+keeps getting wrong — goes in `~/.streamcut/creator.json` (`streamcut creator --set ...`, or the agent
+asks you the first time). See [docs/CREATOR.md](docs/CREATOR.md) and `examples/creators/`.
+
 ## The layout file (OBS profile)
 
 Let streamcut find it from one recording of your OBS scene:

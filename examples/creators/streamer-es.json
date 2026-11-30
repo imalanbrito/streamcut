@@ -1,0 +1,36 @@
+{
+ "_comment": "Example creator profile (copy to ~/.streamcut/creator.json and edit). A Spanish-speaking gaming streamer.",
+ "name": "Ejemplo: streamer de juegos en español",
+ "language": "es",
+ "ui_language": "es",
+ "audience": "Hispanohablantes de Latinoamérica, 18-30, juegos de mundo abierto",
+ "platforms": [
+  "TikTok",
+  "YouTube Shorts",
+  "Twitch"
+ ],
+ "clips_root": "~/Videos/Streams/Clips",
+ "folder_pattern": "{date} {game} dia {n} ({theme})",
+ "summary_file": "Resumen del stream {date}.mp4",
+ "editable_name": "Resumen {date} (editable)",
+ "obs_profile": "mi-escena",
+ "clip_length": [
+  40,
+  65
+ ],
+ "title_style": "Gancho corto y concreto, como lo diría el streamer; una cita del clip funciona bien.",
+ "title_examples": [
+  "Le pedí ayuda al chat y fue peor",
+  "Tres intentos para cruzar el río"
+ ],
+ "description_style": "Una línea gancho, una pregunta para comentar y 3–5 hashtags.",
+ "hashtags": [
+  "#gaming",
+  "#streamer",
+  "#twitch"
+ ],
+ "editorial_notes": "Los clips que cierran con una pregunta al público reciben más comentarios.",
+ "corrections_map": {
+  "Minecrat": "Minecraft"
+ }
+}

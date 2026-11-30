@@ -16,28 +16,36 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from . import project as P
 
-INSTRUCTIONS = """streamcut turns a long stream recording (VOD) into vertical clips for TikTok/Reels/Shorts.
+INSTRUCTIONS = """streamcut turns a long stream recording (VOD) into vertical clips for TikTok/Reels/Shorts,
+compilations and a horizontal supercut summary.
 
-Project folder (one per stream): ~/Desktop/Streams/Clips/AAAA-MM-DD <juego> dia N (<tema>)/, never the
-VOD file name. Before creating one, ask the user for the game, the day number and the theme of the stream
-(suggest the next day number from the existing folders).
+Start with creator_profile(): who the creator is (language, audience, where clips go and how folders are
+named, title style, what worked on their channel, usual transcription fixes, OBS profile). If it is
+missing or incomplete, ask the creator the missing fields in one short message and save them with
+save_creator_profile — then follow that profile in everything below.
 
-A new OBS scene (or a streamer without a profile): detect_layout on one recording first, check the
-preview with the user, then pass the profile name as `layout` to open_project.
+A new OBS scene (or none saved yet): detect_layout on one recording, check the preview with the creator,
+then use the profile name as `layout` in open_project (or save it as the creator's obs_profile).
 
-Workflow: open_project -> transcribe (job, ~10 min for 3 h) -> candidates / search_transcript /
-read_transcript to find moments -> get_frame / preview_range to look -> add_clip -> render_clip (job)
--> job_status until done -> fix and re-render if verification fails.
+Project folder: one per stream, named with the creator's folder_pattern under their clips_root (ask the
+fields you can't infer, e.g. the theme; a bare folder name in open_project goes under clips_root). Never
+name it after the VOD file; rename later with rename_project.
+
+Workflow: open_project -> transcribe (job, ~10 min for 3 h) -> fix_words for misheard names ->
+candidates / search_transcript / read_transcript to find moments -> get_frame / preview_range to look ->
+propose to the creator -> add_clip -> render_clip (job) -> job_status until done -> fix and re-render if
+verification fails.
 
 All times are VOD seconds (or "h:mm:ss"). A clip is a list of segments [[start, end], ...] played in
 order; silences inside are trimmed automatically, so give generous ranges around the speech.
 Segment indices listed in `keep` are not trimmed (gameplay with no talking). `kind: "compilado"`
 makes a compilation (segments in chronological order).
 
-Editorial criteria for clips: a goal or question in the first second; a complete mini story
-(goal -> attempts -> punchline); cuts every ~3 s, no dead air; 40-65 s; end on a punchline or a
-call to action; chronological order. Always blur nudity (blur_ranges) and never show full names of
-chat users. Titles are Spanish TikTok-style hooks; they become the file name, never burned in."""
+Editorial basics (the creator profile adds their own): a goal or question in the first second; a
+complete mini story (goal -> attempts -> punchline); cuts every few seconds, no dead air; the creator's
+clip_length; end on a punchline or a call to action; chronological order. Always blur nudity
+(blur_ranges), never show full names of chat users, avoid copyrighted music (music_ranges). Titles are
+short hooks in the creator's language and style; they become the file name, never burned in."""
 
 mcp = MCPServer("streamcut", instructions=INSTRUCTIONS)
 
@@ -73,6 +81,11 @@ _jobs = P.Jobs()
 _state: dict = {"project": None}
 
 
+def _label(key: str) -> str:
+    from .creator import labels
+    return labels()[key]
+
+
 def _project() -> P.Project:
     if _state["project"] is None:
         raise ValueError("no project open: call open_project first")
@@ -91,15 +104,56 @@ def _status(p: P.Project) -> dict:
                if _code_mtime() > _STARTED_CODE + 1 else {})}
 
 
+# ------------------------------------------------------------------------------- creator
+
+@tool
+def creator_profile() -> dict:
+    """Who is editing: language, audience, clips_root and folder_pattern, summary/editable names, OBS
+    profile, clip length, title and description style with examples, hashtags, editorial notes (what
+    worked on their channel), usual transcription fixes. `missing` lists what to ask the creator first;
+    `exists` false means there is no profile yet (defaults shown)."""
+    from . import creator
+    prof = creator.load()
+    out = {k: v for k, v in prof.items() if not k.startswith("_")}
+    return {**out, "exists": prof["_exists"], "missing": creator.missing(prof), "file": creator.path(),
+            "existing_projects": _existing(creator.clips_root(prof))}
+
+
+@tool
+def save_creator_profile(fields: dict) -> dict:
+    """Save (merge) creator profile fields after asking the creator, e.g. {"language": "es", "clips_root":
+    "~/Videos/clips", "folder_pattern": "{date} {game} day {n} ({theme})", "obs_profile": "my-scene",
+    "title_style": "...", "corrections_map": {"Minecrat": "Minecraft"}}. folder_pattern fields: {date},
+    {game}, {n}, {theme}. summary_file / editable_name may use {date}."""
+    from . import creator
+    prof = creator.save(fields)
+    return {k: v for k, v in prof.items() if not k.startswith("_")} | {"missing": creator.missing(prof)}
+
+
+def _existing(root: str, limit: int = 12) -> list:
+    """Most recent stream folders under the clips root (to suggest the next name/number)."""
+    try:
+        names = [n for n in os.listdir(root) if os.path.isdir(os.path.join(root, n)) and not n.startswith((".", "_"))]
+    except OSError:
+        return []
+    return sorted(names)[-limit:]
+
+
 # ------------------------------------------------------------------------------- project
 
 @tool
 def open_project(out_dir: str, src: str | None = None, layout: str | None = None) -> dict:
     """Open (or create) the project of one stream. `out_dir` is the stream's output folder (clips are
-    written there, working files in out_dir/_trabajo), named "AAAA-MM-DD <juego> dia N (<tema>)" — ask
-    the user for the game, day and theme before creating a new one. For a new project pass `src`, the VOD path, and
-    optionally `layout`, the OBS scene profile JSON (facecam box, audio tracks)."""
-    _state["project"] = P.Project.open(out_dir, src, layout)
+    written there, working files in out_dir/_trabajo): a path, or just a folder name — then it goes under
+    the creator's clips_root. Name it with the creator's folder_pattern (see creator_profile). For a new
+    project pass `src`, the VOD path; `layout` is the OBS profile (name or JSON path), by default the
+    creator's obs_profile."""
+    from . import creator
+    prof = creator.load()
+    out = creator.resolve_out_dir(prof, out_dir)
+    if src and not layout and not os.path.exists(os.path.join(out, "_trabajo", "project.json")):
+        layout = prof.get("obs_profile")
+    _state["project"] = P.Project.open(out, src, layout)
     return _status(_state["project"])
 
 
@@ -146,7 +200,7 @@ def transcribe(model: str = "small", language: str = "es", force: bool = False) 
     repeated unless force=true. `model` is a faster-whisper size or a local model folder. Progress:
     job_status."""
     p = _project()
-    jid = _jobs.start("transcribe", p.transcribe, model, language, force, log_dir=p.work, label="Transcripción")
+    jid = _jobs.start("transcribe", p.transcribe, model, language, force, log_dir=p.work, label=_label("transcription"))
     return {"job_id": jid, "progress_file": os.path.join(p.work, "progress.txt")}
 
 
@@ -156,7 +210,8 @@ def fix_words(map: dict | None = None, patches: list | None = None, delete: list
     """Correct the transcript (subtitles come from it). Corrections are kept in _trabajo/corrections.json
     and always re-applied to the original transcript, so calling this again only adds to them.
     `map`: {"wrong word or phrase": "right"} for every occurrence (case and punctuation ignored; "" deletes),
-    e.g. {"Veltacón": "ve al tacón", "botado": "votado", "Lucia": "Lucía"}. `patches`: [[time, "word",
+    e.g. {"Minecrat": "Minecraft", "for night": "Fortnite"}; recurring ones belong in the creator profile's
+    corrections_map (applied to every new transcription). `patches`: [[time, "word",
     "new"], ...] for one occurrence. `delete`: [[start, end], ...] removes the words said in a range.
     `insert`: [[start, end, "text"], ...] replaces what is said in a range (e.g. the streamer reading
     the chat). Times are VOD seconds or "h:mm:ss". Re-render clips afterwards to update their subtitles."""
@@ -292,14 +347,14 @@ def render_clip(clip_id: str) -> dict:
     P.find_clip(p.clips(), clip_id)
     p.words()
     title = P.find_clip(p.clips(), clip_id).get("title") or clip_id
-    return {"job_id": _jobs.start(f"render_{clip_id}", p.render, clip_id, log_dir=p.work, label=f"Render: {title}")}
+    return {"job_id": _jobs.start(f"render_{clip_id}", p.render, clip_id, log_dir=p.work, label=f"{_label('render')}: {title}")}
 
 
 # ------------------------------------------------------------------------------- moving things
 
 @tool
 def rename_project(new_name: str) -> dict:
-    """Rename the stream folder, e.g. once the theme is decided: "AAAA-MM-DD <juego> dia N (<tema>)".
+    """Rename the stream folder, e.g. once the theme is decided (follow the creator's folder_pattern).
     Clips, transcript and editable projects keep working (paths inside are relative; the absolute ones
     in .fcpxml/.xml are rewritten). Not while a job is running."""
     _state["project"] = _project().rename(new_name)
@@ -331,10 +386,10 @@ def plan_summary(spec: dict, assets: str | None = None) -> dict:
 @tool
 def render_summary(chapters: list[str] | None = None) -> dict:
     """Render the summary (background job, a few minutes). Without `chapters`: every chapter, joined into
-    "Resumen del stream AAAA-MM-DD - estilo supercut.mp4" and verified. With chapters (e.g. ["03"]): only
+    the creator's summary_file name and verified. With chapters (e.g. ["03"]): only
     those, to check them; the joined video is not rebuilt."""
     p = _project()
-    label = "Resumen" + (f" (capítulos {', '.join(chapters)})" if chapters else "")
+    label = _label("summary_job") + (f" ({_label('chapters')} {', '.join(chapters)})" if chapters else "")
     return {"job_id": _jobs.start("summary", p.render_summary, chapters, log_dir=p.work, label=label)}
 
 

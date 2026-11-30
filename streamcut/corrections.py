@@ -1,9 +1,9 @@
 """Transcript corrections, kept in `_trabajo/corrections.json` and applied to the original words.
 
-    {"map":     {"Veltacón": "ve al tacón", "botado": "votado", "Lady's night": "Ladies Night"},
-     "patches": [[1215.8, "la", ""], [6154.5, "llegamos", "lleguemos"]],
+    {"map":     {"Minecrat": "Minecraft", "for night": "Fortnite", "uh": ""},
+     "patches": [[1215.8, "there", "their"]],
      "delete":  [[2400.0, 2405.5]],
-     "insert":  [[3010.0, 3016.5, "Alex dice: ve al tacón por favor"]]}
+     "insert":  [[3010.0, 3016.5, "chat says: go to the castle"]]}
 
 * map: word or phrase (case-insensitive, punctuation ignored) -> replacement; "" deletes it. The
   replacement may have several words (times are spread over the original ones). Punctuation around

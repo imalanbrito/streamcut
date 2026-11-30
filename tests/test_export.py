@@ -31,7 +31,7 @@ def resolver(name):
 
 @pytest.fixture
 def tl():
-    return tm.build(PLAN, SPEC, WORDS, resolver, FPS)
+    return tm.build(PLAN, SPEC, WORDS, resolver, FPS, lang="es")
 
 
 def test_model_main_track_and_effects(tl):

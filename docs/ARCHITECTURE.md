@@ -22,9 +22,9 @@ recording.mp4 (OBS, multitrack audio)
 
 ### corrections.json (in `_trabajo/`)
 ```json
-{"map": {"Veltacón": "ve al tacón", "botado": "votado", "Lady's night": "Ladies Night"},
- "patches": [[1215.8, "la", ""]], "delete": [[2400.0, 2405.5]],
- "insert": [[3010.0, 3016.5, "Alex dice: ve al tacón por favor"]]}
+{"map": {"Minecrat": "Minecraft", "for night": "Fortnite", "uh": ""},
+ "patches": [[1215.8, "there", "their"]], "delete": [[2400.0, 2405.5]],
+ "insert": [[3010.0, 3016.5, "chat says: go to the castle"]]}
 ```
 Applied by `streamcut fix` / MCP `fix_words` to `words (sin correcciones).json` (the original, saved
 once) to produce `words.json`, so it is idempotent. `transcribe` also joins split thousands ("5"
@@ -38,7 +38,7 @@ and are rewritten), so a stream folder can be renamed (`rename_project`) and a m
 ### clips.json
 ```json
 {"src": "...mp4", "mic_wav": "work/mic.wav", "words": "work/words.json", "faces": "work/faces.json",
- "clips": [{"id": "01", "title": "Parte 2: el tacón", "segs": [[a, b], ...], "keep": [0], "sub_from": 2836.0,
+ "clips": [{"id": "01", "title": "Part 2: the castle", "segs": [[a, b], ...], "keep": [0], "sub_from": 2836.0,
             "mode": "cam", "layout": [[0, 2.6, "S"], [2.6, 5.1, "Z"]], "blur_ranges": [[2515.0, 2526.0]]},
            {"id": "K1", "kind": "compilado", "title": "Lo mejor del día", "segs": [[a, b], ...]}]}
 ```

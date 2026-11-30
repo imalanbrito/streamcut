@@ -8,6 +8,16 @@ import os
 from .config import Layout
 
 
+def _project_name(a) -> str:
+    """--name, or the creator's editable_name for the date at the start of the output file name."""
+    import re
+    from . import creator
+    if a.name:
+        return a.name
+    m = re.match(r"\d{4}-\d{2}-\d{2}", os.path.basename(a.out))
+    return creator.editable_name(creator.load(), m.group(0) if m else creator.today())
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="streamcut", description="Turn stream recordings into clips and summaries.")
     p.add_argument("--layout", help="OBS profile: a layout JSON path or a saved profile name (see `streamcut profile`)")
@@ -17,7 +27,7 @@ def main(argv=None):
     t.add_argument("src")
     t.add_argument("--work", required=True, help="working folder (mic.wav, words.json, segments.txt)")
     t.add_argument("--model", default="small", help="whisper size or local model folder")
-    t.add_argument("--lang", default="es")
+    t.add_argument("--lang", default=None, help="language code (default: the creator profile's, else detected)")
     t.add_argument("--corrections", help="JSON {wrong: right} applied to the words")
     t.add_argument("--force", action="store_true", help="start over (by default an interrupted run resumes)")
 
@@ -49,11 +59,11 @@ def main(argv=None):
                                     "to the original words every time)")
     fx.add_argument("--work", required=True, help="the stream's _trabajo folder")
     fx.add_argument("--map", nargs="*", default=[], metavar="WRONG=RIGHT",
-                    help='word or phrase -> replacement, e.g. "Veltacón=ve al tacón" ("x=" deletes x)')
+                    help='word or phrase -> replacement, e.g. "Minecrat=Minecraft" ("x=" deletes x)')
     fx.add_argument("--patch", nargs="*", default=[], metavar="TIME:WORD:NEW", help="one occurrence, e.g. 1215.8:la:")
     fx.add_argument("--delete", nargs="*", default=[], metavar="START-END", help="remove the words in a range")
     fx.add_argument("--insert", nargs="*", default=[], metavar="START-END:TEXT",
-                    help="replace what is said in a range, e.g. '3010-3016.5:Alex dice: ve al tacón'")
+                    help="replace what is said in a range, e.g. '3010-3016.5:chat says: go to the castle'")
     pr = sub.add_parser("profile", help="detect the OBS scene (facecam box, audio tracks) of a recording and "
                                         "save it as a profile, with a preview image to check")
     pr.add_argument("src", help="a recording made with that OBS scene")
@@ -62,6 +72,11 @@ def main(argv=None):
     pr.add_argument("--cam", help="facecam box w,h,x,y on the 2560x1440 canvas (overrides the detection)")
     pr.add_argument("--viewer-count", help="Twitch viewer counter box w,h,x,y on the 2560x1440 canvas, if the scene has one")
     sub.add_parser("mcp", help="run the MCP server on stdio so an AI agent can edit (needs the [mcp] extra)")
+    cr = sub.add_parser("creator", help="show or edit the creator profile (~/.streamcut/creator.json): language, "
+                                        "folders, title style, usual transcription fixes...")
+    cr.add_argument("--set", nargs="*", default=[], metavar="FIELD=VALUE",
+                    help='e.g. language=es clips_root=~/Videos/clips "folder_pattern={date} {game} ({theme})" '
+                         '(lists and objects as JSON)')
     u = sub.add_parser("ui", help="local web page to follow each stream: clips, renders, jobs, timeline")
     u.add_argument("root", nargs="?", default=".", help="folder with the stream folders (or one stream folder)")
     u.add_argument("--port", type=int, default=8765)
@@ -89,7 +104,7 @@ def main(argv=None):
     sx.add_argument("--src", required=True)
     sx.add_argument("--assets", required=True)
     sx.add_argument("--out", required=True)
-    sx.add_argument("--name", default="Resumen (editable)")
+    sx.add_argument("--name", default=None, help="project name (default: the creator profile's editable_name)")
     se = ss.add_parser("export", help="editable project for an editor: fcpxml (Final Cut Pro, DaVinci Resolve) "
                                       "or xmeml (Premiere Pro, DaVinci Resolve; captions as .srt)")
     se.add_argument("plan")
@@ -99,15 +114,21 @@ def main(argv=None):
     se.add_argument("--src", required=True)
     se.add_argument("--assets", required=True)
     se.add_argument("--out", required=True)
-    se.add_argument("--name", default="Resumen (editable)")
+    se.add_argument("--name", default=None, help="project name (default: the creator profile's editable_name)")
 
     a = p.parse_args(argv)
     layout = Layout.load(a.layout)
 
     if a.cmd == "transcribe":
+        from . import creator
+        from .corrections import fix
         from .transcribe import transcribe
+        prof = creator.load()
         corr = json.load(open(a.corrections)) if a.corrections else None
-        print(transcribe(a.src, a.work, layout.audio_mic_track, a.model, a.lang, corr, force=a.force))
+        print(transcribe(a.src, a.work, layout.audio_mic_track, a.model, a.lang or prof.get("language"), corr,
+                         force=a.force))
+        if prof.get("corrections_map"):
+            fix(a.work, {"map": prof["corrections_map"]})
     elif a.cmd == "candidates":
         from .analyze import candidates
         res = candidates(os.path.join(a.work, "mic.wav"), os.path.join(a.work, "words.json"), a.top)
@@ -148,6 +169,23 @@ def main(argv=None):
     elif a.cmd == "ui":
         from .webui.server import serve
         serve(a.root, a.port, not a.no_open)
+    elif a.cmd == "creator":
+        from . import creator
+        if a.set:
+            fields = {}
+            for kv in a.set:
+                k, v = kv.split("=", 1)
+                try:
+                    fields[k] = json.loads(v)
+                except ValueError:
+                    fields[k] = v
+            creator.save(fields)
+        prof = creator.load()
+        print(f"creator profile: {creator.path()}" + ("" if prof["_exists"] else "  (not created yet: defaults)"))
+        print(json.dumps({k: v for k, v in prof.items() if not k.startswith("_")}, ensure_ascii=False, indent=1))
+        miss = creator.missing(prof)
+        if miss:
+            print(f"\nstill to set: {', '.join(miss)}")
     elif a.cmd == "mcp":
         from .mcp_server import main as serve
         serve()
@@ -191,10 +229,10 @@ def main(argv=None):
             render(a.plan, a.src, a.work, a.out, layout, a.assets, a.chapters, check=not a.no_verify)
         elif a.step == "fcpxml" or (a.step == "export" and a.format == "fcpxml"):
             from .summary.fcpxml import export
-            export(a.plan, a.spec, a.words, a.src, a.assets, a.out, layout.audio_mix_track, a.name)
+            export(a.plan, a.spec, a.words, a.src, a.assets, a.out, layout.audio_mix_track, _project_name(a))
         elif a.step == "export":
             from .summary.xmeml import export
-            export(a.plan, a.spec, a.words, a.src, a.assets, a.out, layout.audio_mix_track, a.name)
+            export(a.plan, a.spec, a.words, a.src, a.assets, a.out, layout.audio_mix_track, _project_name(a))
 
 
 if __name__ == "__main__":

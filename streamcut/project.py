@@ -30,7 +30,7 @@ from .timeline import tighten
 # ------------------------------------------------------------------------------- pure helpers
 
 def norm(text: str) -> str:
-    """Lowercase, no accents, no punctuation: 'Tacón!' -> 'tacon'."""
+    """Lowercase, no accents, no punctuation: 'Canción!' -> 'cancion'."""
     t = unicodedata.normalize("NFD", text.lower())
     t = "".join(c for c in t if unicodedata.category(c) != "Mn")
     return re.sub(r"[^\w\s]", "", t).strip()
@@ -483,9 +483,17 @@ class Project:
         return path
 
     # ---- long operations (called inside jobs)
-    def transcribe(self, model: str = "small", language: str = "es", force: bool = False) -> dict:
+    def transcribe(self, model: str = "small", language: str | None = None, force: bool = False) -> dict:
+        """Transcribe in the creator's language (auto-detected without one) and apply the creator's
+        usual corrections (corrections_map)."""
+        from . import creator
+        from .corrections import fix
         from .transcribe import transcribe
-        out = transcribe(self.src, self.work, self.layout.audio_mic_track, model, language, force=force)
+        prof = creator.load()
+        out = transcribe(self.src, self.work, self.layout.audio_mic_track, model, language or prof.get("language"),
+                         force=force)
+        if prof.get("corrections_map"):
+            fix(self.work, {"map": prof["corrections_map"]})
         return {"words": out, "n_words": len(json.load(open(out)))}
 
     # ---- summary (horizontal supercut)
@@ -517,7 +525,8 @@ class Project:
 
     @property
     def summary_out(self) -> str:
-        return os.path.join(self.out, f"Resumen del stream {self.stream_date()} - estilo supercut.mp4")
+        from . import creator
+        return os.path.join(self.out, creator.summary_file(creator.load(), self.stream_date()))
 
     def plan_summary(self, spec: dict) -> dict:
         """Save the spec and build the plan (EDL). Returns chapters, total and warnings."""
@@ -561,20 +570,21 @@ class Project:
         import io
         if not os.path.exists(self.plan_path) or not os.path.exists(self.spec_path):
             raise FileNotFoundError("no summary plan: call plan_summary first")
-        date = self.stream_date()
+        from . import creator
+        name = creator.editable_name(creator.load(), self.stream_date())
         if fmt == "fcpxml":
             from .summary.fcpxml import export
-            out = os.path.join(self.out, "Final Cut", f"Resumen {date} (editable).fcpxml")
+            out = os.path.join(self.out, "Final Cut", f"{name}.fcpxml")
         elif fmt == "xmeml":
             from .summary.xmeml import export
-            out = os.path.join(self.out, "Premiere-Resolve", f"Resumen {date} (editable).xml")
+            out = os.path.join(self.out, "Premiere-Resolve", f"{name}.xml")
         else:
             raise ValueError('format must be "fcpxml" (Final Cut Pro) or "xmeml" (Premiere Pro / DaVinci Resolve)')
         os.makedirs(os.path.dirname(out), exist_ok=True)
         log = io.StringIO()
         with contextlib.redirect_stdout(log):
             export(self.plan_path, self.spec_path, self.words_path, self.src, self.assets, out,
-                   self.layout.audio_mix_track, f"Resumen {date} (editable)")
+                   self.layout.audio_mix_track, name)
         return {"file": out, "summary": log.getvalue().strip()}
 
     def render(self, clip_id: str) -> dict:

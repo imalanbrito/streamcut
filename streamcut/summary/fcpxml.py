@@ -67,7 +67,7 @@ def extract_mix(src: str, out_dir: str, mix_track: int = 0) -> str:
 
 
 def export(plan_path: str, spec_path: str, words_path: str, src: str, assets: str, out_path: str,
-           mix_track: int = 0, project_name: str = "Resumen (editable)", event_name: str = "streamcut") -> str:
+           mix_track: int = 0, project_name: str = "Summary (editable)", event_name: str = "streamcut") -> str:
     plan = json.load(open(plan_path))
     tl = load_timeline(plan_path, spec_path, words_path, assets)
     mix = extract_mix(src, os.path.dirname(os.path.abspath(out_path)), mix_track)

@@ -135,10 +135,12 @@ def test_editable_project_marks_censor_and_music():
         {"kind": "vod", "segs": [[9.0, 11.0]], "trans": None, "lead": False},
         {"kind": "vod", "segs": [[100.0, 102.0]], "trans": None, "lead": False},
         {"kind": "vod", "segs": [[200.0, 201.0]], "trans": None, "lead": False}]}]}
-    tl = tm.build(plan, {"effects": []}, [], lambda n: (_ for _ in ()).throw(FileNotFoundError(n)), 60)
+    from streamcut.creator import LABELS
+    L = LABELS["es"]
+    tl = tm.build(plan, {"effects": []}, [], lambda n: (_ for _ in ()).throw(FileNotFoundError(n)), 60, lang="es")
     marks = [(m.offset, m.dur, m.text) for m in tl.markers if m.kind == "todo"]
-    assert (90, 30, tm.CENSOR_LABEL) in marks and (120, 60, tm.CENSOR_LABEL) in marks   # one per clip
-    assert (252, 48, tm.MUSIC_LABEL) in marks
+    assert (90, 30, L["censor"]) in marks and (120, 60, L["censor"]) in marks   # one per clip
+    assert (252, 48, L["music"]) in marks
     fcp = to_fcpxml(tl, "/v.mp4", "/m.m4a", 1000.0, (1920, 1080), {}, "/a", "P", "E")
     assert fcp.count("CENSURAR") == 2                    # one marker per clip it touches (FCPXML hangs them on clips)
     seq = ET.fromstring(to_xmeml(tl, "/v.mp4", "/m.m4a", 60000, (1920, 1080), {}, "P")).find("sequence")

@@ -90,7 +90,7 @@ def _transition(at: int, fps: int) -> str:
 
 
 def to_xmeml(tl: timeline_model.Timeline, src: str, mix: str, vod_frames: int, vod_size: tuple,
-             inserts: dict, name: str = "Resumen (editable)") -> str:
+             inserts: dict, name: str = "Summary (editable)") -> str:
     """`inserts`: {name: (path, frames, (width, height))}."""
     fps = tl.fps
     files = _Files(fps)
@@ -160,7 +160,7 @@ def to_srt(tl: timeline_model.Timeline) -> str:
 
 
 def export(plan_path: str, spec_path: str, words_path: str, src: str, assets: str, out_path: str,
-           mix_track: int = 0, project_name: str = "Resumen (editable)") -> str:
+           mix_track: int = 0, project_name: str = "Summary (editable)") -> str:
     """Write `out_path` (.xml, FCP7 xmeml) and the captions next to it (.srt)."""
     import json
 

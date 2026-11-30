@@ -1,0 +1,136 @@
+"""The creator profile: everything about *who* is editing, kept out of the code and the skill.
+
+streamcut, its MCP server and the editorial skill are generic. What belongs to one creator — language,
+audience, where their clips go and how folders are named, their title style, what worked on their
+channel, words the transcriber keeps getting wrong, which OBS profile they use — lives in
+`~/.streamcut/creator.json` (or the file in $STREAMCUT_CREATOR). Without one, neutral defaults apply and
+the agent asks the creator a few questions to write it (see `missing()`).
+
+Examples: examples/creators/*.json.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import os
+import re
+import time
+
+PATH = os.path.expanduser("~/.streamcut/creator.json")
+
+DEFAULTS: dict = {
+    "name": "",
+    "language": None,               # Whisper language code ("es", "en", ...); None = detect automatically
+    "ui_language": "en",            # labels written into videos/projects and the web UI: "en" or "es"
+    "audience": "",                 # who watches, e.g. "Spanish-speaking, 18-30, open-world games"
+    "platforms": ["TikTok", "Instagram Reels", "YouTube Shorts"],
+    "clips_root": "~/Videos/streamcut",
+    "folder_pattern": "{date} {theme}",          # fields: date, game, n (stream number), theme
+    "summary_file": "Summary {date}.mp4",
+    "editable_name": "Summary {date} (editable)",
+    "obs_profile": None,            # name of the OBS profile (streamcut profile / detect_layout)
+    "clip_length": [40, 65],        # seconds
+    "title_style": "",              # how titles should sound
+    "title_examples": [],
+    "description_style": "",
+    "hashtags": [],
+    "editorial_notes": "",          # what worked or not on this channel (metrics, audience habits)
+    "corrections_map": {},          # words the transcriber keeps getting wrong -> right (applied on transcribe)
+}
+
+REQUIRED = ("language", "clips_root", "folder_pattern", "obs_profile")
+
+
+def path() -> str:
+    return os.path.expanduser(os.environ.get("STREAMCUT_CREATOR") or PATH)
+
+
+def load(p: str | None = None) -> dict:
+    """The creator profile merged over the defaults (defaults alone if there is none)."""
+    out = copy.deepcopy(DEFAULTS)
+    try:
+        data = json.load(open(p or path()))
+    except (OSError, ValueError):
+        data = {}
+    out.update({k: v for k, v in data.items() if not k.startswith("_")})
+    out["_exists"] = bool(data)
+    return out
+
+
+def save(fields: dict, p: str | None = None) -> dict:
+    """Merge `fields` into the creator profile file and return the result."""
+    p = p or path()
+    try:
+        data = json.load(open(p))
+    except (OSError, ValueError):
+        data = {}
+    unknown = set(fields) - set(DEFAULTS)
+    if unknown:
+        raise ValueError(f"unknown creator fields: {sorted(unknown)} (known: {sorted(DEFAULTS)})")
+    data.update(fields)
+    os.makedirs(os.path.dirname(os.path.abspath(p)), exist_ok=True)
+    json.dump(data, open(p, "w"), ensure_ascii=False, indent=1)
+    return load(p)
+
+
+def missing(profile: dict) -> list:
+    """Fields an agent should ask the creator about before editing (onboarding)."""
+    if not profile.get("_exists"):
+        return list(REQUIRED)
+    return [k for k in REQUIRED if profile.get(k) in (None, "", [])]
+
+
+# ------------------------------------------------------------------------------- names
+
+def project_folder(profile: dict, date: str, theme: str = "", game: str = "", n: int | str = "") -> str:
+    """Folder name for a stream from the creator's `folder_pattern` (empty fields and brackets dropped)."""
+    name = profile.get("folder_pattern") or DEFAULTS["folder_pattern"]
+    name = name.format(date=date, theme=theme, game=game, n=n)
+    name = re.sub(r"\(\s*\)", "", name)
+    return re.sub(r"\s+", " ", name).strip(" -")
+
+
+def clips_root(profile: dict) -> str:
+    return os.path.expanduser(profile.get("clips_root") or DEFAULTS["clips_root"])
+
+
+def resolve_out_dir(profile: dict, out_dir: str) -> str:
+    """A bare folder name is placed under the creator's clips root; paths are kept."""
+    out_dir = os.path.expanduser(out_dir)
+    if os.path.isabs(out_dir) or os.sep in out_dir:
+        return os.path.abspath(out_dir)
+    return os.path.join(clips_root(profile), out_dir)
+
+
+def summary_file(profile: dict, date: str) -> str:
+    return (profile.get("summary_file") or DEFAULTS["summary_file"]).format(date=date)
+
+
+def editable_name(profile: dict, date: str) -> str:
+    return (profile.get("editable_name") or DEFAULTS["editable_name"]).format(date=date)
+
+
+def today() -> str:
+    return time.strftime("%Y-%m-%d")
+
+
+# ------------------------------------------------------------------------------- labels
+
+LABELS = {
+    "en": {"chapter": "Chapter {n}", "censor": "CENSOR: blur the game (keep the facecam sharp)",
+           "music": "REMOVE MUSIC: turn the game audio down (keep the voice)",
+           "cam": "CAMERA BIG (reaction)", "zoom": "ZOOM", "transition": "TRANSITION + whoosh",
+           "summary_job": "Summary", "chapters": "chapters", "transcription": "Transcription",
+           "render": "Render"},
+    "es": {"chapter": "Capítulo {n}", "censor": "CENSURAR: desenfocar el juego (la cámara queda nítida)",
+           "music": "QUITAR MÚSICA: bajar el audio del juego (dejar la voz)",
+           "cam": "CÁMARA EN GRANDE (reacción)", "zoom": "ZOOM", "transition": "TRANSICIÓN + whoosh",
+           "summary_job": "Resumen", "chapters": "capítulos", "transcription": "Transcripción",
+           "render": "Render"},
+}
+
+
+def labels(lang: str | None = None) -> dict:
+    """Texts streamcut writes into projects (markers, job names) in the creator's UI language."""
+    lang = lang or load().get("ui_language") or "en"
+    return LABELS.get(lang, LABELS["en"])

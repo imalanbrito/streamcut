@@ -172,6 +172,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if not parts:
                 return self._file(os.path.join(HERE, "index.html"), "text/html; charset=utf-8")
+            if parts == ["api", "config"]:
+                from ..creator import load
+                return self._json({"ui_language": load().get("ui_language") or "en"})
             if parts == ["api", "projects"]:
                 return self._json([project_card(self.root, p) for p in find_projects(self.root)])
             if len(parts) >= 3 and parts[0] == "api" and parts[1] == "project":

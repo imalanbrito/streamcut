@@ -101,7 +101,7 @@ def _stamp(t: float) -> str:
     return f"[{t // 3600}:{t % 3600 // 60:02d}:{t % 60:02d}]"
 
 
-def transcribe(src: str, workdir: str, mic_track: int = 3, model: str = "small", language: str = "es",
+def transcribe(src: str, workdir: str, mic_track: int = 3, model: str = "small", language: str | None = None,
                corrections: dict | None = None, threads: int = 0, chunk: float = CHUNK, force: bool = False) -> str:
     """Writes mic.wav, words.json, segments.txt and progress.txt into `workdir`. Returns words.json.
 
