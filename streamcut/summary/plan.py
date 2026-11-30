@@ -214,13 +214,20 @@ def build(spec: dict, words: list, font: str = "Poppins", insert_durs: dict | No
 
 
 def build_file(spec_path: str, words_path: str, out_path: str, font: str = "Poppins",
-               assets: str | None = None) -> dict:
+               assets: str | None = None, mic_wav: str | None = None) -> dict:
     import sys
     spec = json.load(open(spec_path))
+    import os
+    from ..analyze import refine_long_words
     durs, warns = insert_durations(spec.get("inserts", {}), assets)
+    mic = mic_wav or os.path.join(os.path.dirname(os.path.abspath(words_path)), "mic.wav")
+    if not os.path.exists(mic):
+        warns.append("no mic.wav next to the words: silences hidden inside long words can't be cut")
     for w in warns:
         print("warning:", w, file=sys.stderr)
-    plan = build(spec, json.load(open(words_path)), font, durs)
+    ranges = [r[:2] for ch in spec["chapters"] for r in ch["ranges"] if isinstance(r, list)]
+    words = refine_long_words(json.load(open(words_path)), mic, ranges=ranges or None)
+    plan = build(spec, words, font, durs)
     json.dump(plan, open(out_path, "w"), ensure_ascii=False, indent=1)
     total = sum(c["dur"] for c in plan["chapters"])
     for c in plan["chapters"]:

@@ -193,13 +193,29 @@ def music_silences(plan: dict, cid: str | None = None) -> list:
 
 
 def join(plan: dict, work: str, out: str) -> str:
-    lst = os.path.join(work, "chapters.txt")
-    lines = []
-    for c in plan["chapters"]:
-        path = os.path.abspath(os.path.join(work, "chapter_%s.mp4" % c["id"]))
-        lines.append("file '%s'\n" % path)
-    open(lst, "w").write("".join(lines))
-    ffmpeg("-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", "-movflags", "+faststart", out)
+    """Join the chapters. Video: stream copy (every chapter has whole frames). Audio: NOT stream copy —
+    each chapter's AAC carries encoder priming/padding, and copying them made the joined audio 0.2 s
+    longer than the video by the end. Each chapter's audio is decoded, cut to its video length,
+    concatenated, cut to the total and encoded once."""
+    paths = [os.path.abspath(os.path.join(work, f"chapter_{c['id']}.mp4")) for c in plan["chapters"]]
+    frames = [n_frames(c["dur"]) for c in plan["chapters"]]
+    return join_files(paths, frames, os.path.join(work, "chapters.txt"), out)
+
+
+def join_files(paths: list, frames: list, list_path: str, out: str) -> str:
+    """Concatenate videos of `frames` whole frames each (see join)."""
+    open(list_path, "w").write("".join(f"file '{p}'\n" for p in paths))
+    args = ["-f", "concat", "-safe", "0", "-i", list_path]
+    fc = []
+    for k, (p, nf) in enumerate(zip(paths, frames)):
+        args += ["-i", p]
+        fc.append(f"[{k + 1}:a]atrim=duration={nf / FPS:.6f},asetpts=PTS-STARTPTS,"
+                  f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[a{k}]")
+    total = sum(frames) / FPS
+    fc.append("".join(f"[a{k}]" for k in range(len(paths))) +
+              f"concat=n={len(paths)}:v=0:a=1,{exact_length(total)}[aout]")
+    ffmpeg(*args, "-filter_complex", ";".join(fc), "-map", "0:v:0", "-map", "[aout]", "-c:v", "copy",
+           "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", out)
     return out
 
 

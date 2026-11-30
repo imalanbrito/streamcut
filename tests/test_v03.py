@@ -230,3 +230,56 @@ def test_old_absolute_projects_still_open(tmp_path):
     p = P.Project.open(str(tmp_path / "S"))
     assert json.load(open(work / "project.json"))["src"] == "../../vod.mp4"
     assert json.load(open(work / "clips.json"))["words"] == "words.json" and p.src == str(tmp_path / "vod.mp4")
+
+
+# --- v0.3.1 / 1. joining the summary chapters ------------------------------------------------------
+
+@needs_ffmpeg
+def test_joined_chapters_keep_audio_and_video_together(tmp_path):
+    """Chapters encoded on their own each carry AAC priming/padding; joining them must not let it pile up."""
+    from streamcut.summary.render import join_files
+    from streamcut.verify import verify
+    paths, frames = [], [143, 211, 97, 180]
+    for k, nf in enumerate(frames):
+        p = str(tmp_path / f"chapter_{k}.mp4")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc2=size=320x180:rate=60",
+                        "-f", "lavfi", "-i", f"sine=frequency={300 + 50 * k}:sample_rate=48000",
+                        "-filter_complex", f"[0:v]trim=end_frame={nf}[v];[1:a]atrim=duration={nf / 60:.6f}[a]",
+                        "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", p],
+                       check=True)
+        paths.append(p)
+    out = join_files(paths, frames, str(tmp_path / "list.txt"), str(tmp_path / "joined.mp4"))
+    rep = verify(out, check_silence=False)
+    assert _frames(out) == sum(frames)
+    assert abs(rep.audio - sum(frames) / 60) <= 1 / 60, (rep.audio, sum(frames) / 60)
+
+
+# --- v0.3.1 / 2. silences hidden inside long words -----------------------------------------------------
+
+def test_voiced_span_finds_the_voice_inside_a_long_word():
+    from streamcut.analyze import voiced_span
+    no = [-52, -59, -63, -61, -61, -64, -66, -65, -68, -69, -66, -65, -62, -64, -66, -65, -46, -39, -56]   # day 8 "no"
+    s, e = voiced_span(no, 0.1)
+    assert (round(s, 2), round(e, 2)) == (1.6, 1.8)
+    como = [-18, -21, -23, -27, -32, -54, -56, -57, -58, -58, -57, -58, -59, -59, -28]                    # day 8 "como"
+    assert voiced_span(como, 0.1) == (0.0, 0.5)
+    assert voiced_span([-90, -90], 0.1) is None and voiced_span([], 0.1) is None          # silence
+
+
+def test_long_words_are_shrunk_so_tighten_cuts_the_pause(tmp_path):
+    import wave
+    import numpy as np
+    from streamcut.analyze import refine_long_words
+    from streamcut.timeline import tighten
+    sr = 16000
+    x = np.zeros(sr * 10, np.int16)
+    x[int(2.0 * sr):int(2.4 * sr)] = (8000 * np.sin(np.arange(int(0.4 * sr)) / 3)).astype(np.int16)    # "como"
+    x[int(4.5 * sr):int(4.9 * sr)] = (8000 * np.sin(np.arange(int(0.4 * sr)) / 3)).astype(np.int16)    # "no"
+    p = tmp_path / "mic.wav"
+    with wave.open(str(p), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr); w.writeframes(x.tobytes())
+    words = [{"w": "como", "s": 2.0, "e": 4.0}, {"w": "no", "s": 4.0, "e": 4.95}]
+    fixed = refine_long_words(words, str(p))
+    assert fixed[0]["e"] < 2.6 and fixed[1] == words[1]                                # short word untouched
+    assert len(tighten([[1.5, 5.5]], words)) == 1 and len(tighten([[1.5, 5.5]], fixed)) == 2
+    assert refine_long_words(words, None) == words

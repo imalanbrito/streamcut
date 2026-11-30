@@ -37,3 +37,54 @@ def candidates(mic_wav: str, words_json: str | None = None, top: int = 25, min_s
         text = " ".join(w["w"] for w in words if t - context <= w["s"] <= t + context)
         out.append({"t": round(t, 2), "score": round(float(score[i]), 2), "text": text})
     return out
+
+
+def voiced_span(levels, step: float, floor: float = -48.0, rel: float = 30.0, gap: int = 1):
+    """(start, end) offsets in seconds of the longest stretch of voice in `levels` (dB per window of
+    `step` s): windows above max(floor, peak - rel); runs separated by up to `gap` quiet windows are
+    joined. None if `levels` is empty."""
+    if len(levels) == 0:
+        return None
+    thr = max(floor, float(max(levels)) - rel)
+    on = [i for i, v in enumerate(levels) if v > thr]
+    if not on:
+        return None
+    runs = [[on[0], on[0]]]
+    for i in on[1:]:
+        if i - runs[-1][1] <= gap + 1:
+            runs[-1][1] = i
+        else:
+            runs.append([i, i])
+    s, e = max(runs, key=lambda r: r[1] - r[0])
+    return (s * step, (e + 1) * step)
+
+
+def refine_long_words(words: list, mic_wav: str | None, max_len: float = 1.2, step: float = 0.05,
+                      pad: float = 0.08, ranges=None) -> list:
+    """Whisper sometimes stretches a word over a pause ("no" 7311.57-7313.55 with 0.2 s of voice), so
+    `tighten` can't cut there and the clip keeps a silence. Words longer than `max_len` are shrunk to the
+    longest stretch of voice the mic track has inside them (+`pad`). Only words in `ranges` (VOD time),
+    if given. Without a mic track the words are returned as they are."""
+    import os
+    import wave
+    if not mic_wav or not os.path.exists(mic_wav):
+        return words
+    w = wave.open(mic_wav)
+    sr, total = w.getframerate(), w.getnframes()
+    k = max(int(step * sr), 1)
+    out = []
+    for x in words:
+        if x["e"] - x["s"] <= max_len or (ranges and not any(a - 1 <= x["s"] <= b + 1 for a, b in ranges)):
+            out.append(x)
+            continue
+        w.setpos(min(int(x["s"] * sr), total))
+        a = np.frombuffer(w.readframes(int((x["e"] - x["s"]) * sr)), np.int16).astype(np.float32) / 32768
+        n = len(a) // k
+        lv = 20 * np.log10(np.sqrt((a[: n * k].reshape(n, k) ** 2).mean(1)) + 1e-9) if n else np.array([])
+        span = voiced_span(list(lv), step)
+        if span is None:
+            out.append(dict(x, e=round(x["s"] + 0.3, 3)))           # no voice at all: keep it short
+            continue
+        s0, e0 = span
+        out.append(dict(x, s=round(max(x["s"], x["s"] + s0 - pad), 3), e=round(min(x["e"], x["s"] + e0 + pad), 3)))
+    return out

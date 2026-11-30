@@ -27,6 +27,7 @@ import numpy as np
 from .audio import exact_length, loudnorm, piece_audio
 from .censor import blur_filter, force_split, output_ranges, pad_box, piece_windows
 from .config import CANVAS_H, CANVAS_W, Layout
+from .analyze import refine_long_words
 from .faces import crop_x
 from .media import ffmpeg, filter_script_args, wav_levels
 from .subtitles import vertical_ass
@@ -135,6 +136,7 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out: str, layou
             "layout": [[t0, t1, "S"|"Z"|"G"], ...], "blur_ranges": [[a, b], ...], "kind": "compilado"|None,
             "music_ranges": [[a, b], ...]}   (music_ranges: copyrighted music -> mic + game turned down)
     """
+    words = refine_long_words(words, mic_wav, ranges=clip["segs"])     # pauses hidden inside long words
     segs = quantize(tighten(clip["segs"], words, clip.get("keep", []), clip.get("sub_from", 0)))
     dur = n_frames(sum(b - a for a, b in segs)) / FPS
     cam_mode = clip.get("mode") == "cam"
