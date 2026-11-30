@@ -111,7 +111,8 @@ def project_status(root: str, path: str) -> dict:
                       "mtime": os.path.getmtime(f) if exists else None,
                       "duration_estimate": summary.get(c["id"], {}).get("duration_estimate"),
                       "verify": v, "segs": segs, "blur": c.get("blur_ranges", []), "keep": c.get("keep", []),
-                      "music": c.get("music_ranges", []), "description": c.get("description") or ""})
+                      "music": c.get("music_ranges", []), "description": c.get("description") or "",
+                      "viewer_count": bool(c.get("viewer_count"))})
     dur = meta.get("duration")
     return {"id": pid, "name": os.path.basename(path), "parent": parent_label(root, path), "out": path,
             "src": meta.get("src"),

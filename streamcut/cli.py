@@ -60,6 +60,7 @@ def main(argv=None):
     pr.add_argument("--name", required=True, help="profile name (saved to ~/.streamcut/profiles/<name>.json) or a .json path")
     pr.add_argument("--candidate", type=int, default=1, help="use the Nth detected box instead of the best one")
     pr.add_argument("--cam", help="facecam box w,h,x,y on the 2560x1440 canvas (overrides the detection)")
+    pr.add_argument("--viewer-count", help="Twitch viewer counter box w,h,x,y on the 2560x1440 canvas, if the scene has one")
     sub.add_parser("mcp", help="run the MCP server on stdio so an AI agent can edit (needs the [mcp] extra)")
     u = sub.add_parser("ui", help="local web page to follow each stream: clips, renders, jobs, timeline")
     u.add_argument("root", nargs="?", default=".", help="folder with the stream folders (or one stream folder)")
@@ -168,7 +169,8 @@ def main(argv=None):
     elif a.cmd == "profile":
         from .profile import detect
         cam = tuple(int(v) for v in a.cam.split(",")) if a.cam else None
-        r = detect(a.src, a.name, a.candidate, cam, layout if a.layout else None)
+        vc = tuple(int(v) for v in a.viewer_count.split(",")) if a.viewer_count else None
+        r = detect(a.src, a.name, a.candidate, cam, layout if a.layout else None, viewer_count=vc)
         print(f"facecam (w, h, x, y on 2560x1440): {tuple(r['cam'])}")
         for c in r["candidates"]:
             print(f"  candidate {c['n']}: {tuple(c['cam'])}  score {c['score']}")

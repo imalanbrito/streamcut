@@ -231,7 +231,7 @@ function renderClips(st) {
   [...box.children].forEach(el => { if (!ids.includes(el.dataset.id)) el.remove() });
   st.clips.forEach((c, i) => {
     let el = box.querySelector(`[data-id="${CSS.escape(c.id)}"]`);
-    const sig = JSON.stringify([c.title, c.mtime, c.verify, c.segs.length, c.duration_estimate, c.blur, c.music, c.description, c.rendering]);
+    const sig = JSON.stringify([c.title, c.mtime, c.verify, c.segs.length, c.duration_estimate, c.blur, c.music, c.description, c.viewer_count, c.rendering]);
     if (el && lastSig[c.id] === sig) return;
     lastSig[c.id] = sig;
     const real = c.verify ? c.verify.video : null;
@@ -244,7 +244,8 @@ function renderClips(st) {
           <span class="chip"><span class="swatch" style="background:${color(i)}"></span> ${c.segs.length} segmentos</span>
           <span class="chip">${real ? dur(real) : `≈ ${dur(c.duration_estimate)}`}</span>
           ${c.blur.length ? `<span class="chip">censura ×${c.blur.length}</span>` : ""}
-          ${c.music.length ? `<span class="chip" title="Música con derechos: el juego se baja en esos tramos">sin música ×${c.music.length}</span>` : ""}</div>
+          ${c.music.length ? `<span class="chip" title="Música con derechos: el juego se baja en esos tramos">sin música ×${c.music.length}</span>` : ""}
+          ${c.viewer_count ? '<span class="chip" title="Muestra el contador de espectadores de Twitch arriba a la derecha">contador de espectadores</span>' : ""}</div>
         ${c.description ? `<div class="desc"><p>${esc(c.description)}</p><button type="button" class="copy" data-copy="${esc(c.description)}">Copiar descripción</button></div>`
           : '<p class="nodesc">Sin descripción para publicar.</p>'}
         ${c.verify && !c.verify.ok ? `<ul class="problems">${c.verify.problems.map(p => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}

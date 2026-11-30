@@ -111,6 +111,10 @@ Best clip so far: *"En búsqueda del taconcito en GTA VI"* — 78K views, 36.8 %
   streamer's voice and turns the game down there, so the platform does not mute it. Cover the whole
   time the music plays inside the clip's segments; a silent pause there is fine.
 - `description`: the text to post with the clip, saved as `NN - Título.txt` next to the video.
+- `viewer_count: true` — **only** for clips about how many viewers the stream has ("tenemos 4 en
+  Twitch", "mi récord", "tu marcador dice 8 pero tienes 3"): shows the scene's Twitch viewer counter top
+  right, changing in sync with what is said. Never in any other clip. It needs a profile with a
+  `viewer_count` box (scenes since 2026-11-29: profile `escena-2026-11-29`); without one it is ignored.
 
 ## Titles
 

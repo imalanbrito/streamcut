@@ -55,6 +55,9 @@ and are rewritten), so a stream folder can be renamed (`rename_project`) and a m
   rebuilt from the OBS mic track + the game track at `music_duck_db` (-30 dB) instead of the mix, so
   the voice stays and the music is gone; verification accepts pauses there. Summary spec: `music`.
 * `description`: text to post with the clip; written next to it as `NN - Title.txt`.
+* `viewer_count: true`: overlay the scene's Twitch viewer counter (profile field `viewer_count`, a box on the
+  2560x1440 canvas) top right, x`viewer_count_scale` (1.75) of its 1080p size on a black@0.55 frame. It is
+  cropped from the same cut pieces, so the number changes in sync, and it is blurred with the game.
 * `segs` are trimmed to speech automatically; indices in `keep` are left as they are (gameplay).
 * `sub_from` hides subtitles before that time (e.g. game music picked up by the mic).
 * `mode: "cam"` is for scenes where the whole frame is the camera.

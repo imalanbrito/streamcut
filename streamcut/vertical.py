@@ -74,6 +74,33 @@ def auto_layout(levels: np.ndarray, step: float, dur: float, min_len=1.4, max_sa
     return out
 
 
+VIEWER_MARGIN = 28            # px from the top and right edges of the 1080x1920 clip
+VIEWER_PAD = 8                # dark frame around the counter
+
+
+def viewer_overlay(box, scale: float, width: int = 1080, src_h: int = 1080) -> dict:
+    """Where the viewer counter goes in a vertical clip: `box` (w, h, x, y) on the 2560x1440 canvas,
+    shown `scale` times its size in a `src_h`p stream, top right, on a black@0.55 frame."""
+    w, h, _x, _y = box
+    k = src_h / CANVAS_H * scale
+    cw, ch = int(round(w * k / 2)) * 2, int(round(h * k / 2)) * 2
+    bw, bh = cw + 2 * VIEWER_PAD, ch + 2 * VIEWER_PAD
+    bx, by = width - VIEWER_MARGIN - bw, VIEWER_MARGIN
+    return {"w": cw, "h": ch, "x": bx + VIEWER_PAD, "y": by + VIEWER_PAD, "box": (bw, bh, bx, by)}
+
+
+def viewer_filters(layout: Layout, src: str, dst: str, label: str = "vcnt") -> tuple[str, str]:
+    """(branch, compose): `branch` makes the scaled counter from the `src` stream, `compose` draws it on
+    the `dst` stream (both parts of a filtergraph; `compose` is a filter chain without labels)."""
+    w, h, x, y = layout.viewer_count
+    o = viewer_overlay(layout.viewer_count, layout.viewer_count_scale)
+    bw, bh, bx, by = o["box"]
+    branch = f"[{src}]crop={w}:{h}:{x}:{y},scale={o['w']}:{o['h']}:flags=lanczos,setsar=1[{label}];"
+    compose = (f"[{dst}]drawbox=x={bx}:y={by}:w={bw}:h={bh}:color=black@0.55:t=fill[{dst}b];"
+               f"[{dst}b][{label}]overlay={o['x']}:{o['y']}")
+    return branch, compose
+
+
 def _enable(blocks, names):
     p = [f"between(t,{a:.3f},{b:.3f})" for a, b, lay in blocks if lay in names]
     return "+".join(p) if p else "0"
@@ -134,7 +161,8 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out: str, layou
 
     clip = {"id", "title", "segs": [[a, b], ...], "keep": [idx], "sub_from": t, "mode": "cam"|None,
             "layout": [[t0, t1, "S"|"Z"|"G"], ...], "blur_ranges": [[a, b], ...], "kind": "compilado"|None,
-            "music_ranges": [[a, b], ...]}   (music_ranges: copyrighted music -> mic + game turned down)
+            "music_ranges": [[a, b], ...], "viewer_count": bool}   (music_ranges: copyrighted music ->
+            mic + game turned down; viewer_count: show the scene's Twitch viewer counter, top right)
     """
     words = refine_long_words(words, mic_wav, ranges=clip["segs"])     # pauses hidden inside long words
     segs = quantize(tighten(clip["segs"], words, clip.get("keep", []), clip.get("sub_from", 0)))
@@ -142,6 +170,8 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out: str, layou
     cam_mode = clip.get("mode") == "cam"
     blur = clip.get("blur_ranges") or []
     music = clip.get("music_ranges") or []
+    if clip.get("viewer_count") and cam_mode:
+        print(f"warning: clip {clip.get('id')}: viewer_count is ignored in camera mode", file=sys.stderr)
     if blur and cam_mode:
         print(f"warning: clip {clip.get('id')}: blur_ranges are ignored in camera mode", file=sys.stderr)
         blur = []
@@ -214,7 +244,12 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out: str, layou
             sw, sh, sx, sy = layout.game_split
             zw, zh = int(cw * 0.74) // 2 * 2, int(ch * 0.74) // 2 * 2
             zx, zy = cx + (cw - zw) // 2, cy + int((ch - zh) * layout.zoom_y)
-            fc += (f"[vc]split=4[x1][x2][x3][x4];"
+            counter = bool(clip.get("viewer_count"))
+            if counter and layout.viewer_count is None:
+                print(f"warning: clip {clip.get('id')}: viewer_count asked but this OBS profile has no "
+                      f"viewer_count box; ignored", file=sys.stderr)
+                counter = False
+            fc += (f"[vc]split={5 if counter else 4}[x1][x2][x3][x4]{'[x5]' if counter else ''};"
                    f"[x1]crop={gw}:{gh}:{gx}:{gy},scale=1080:1920:flags=lanczos,setsar=1[G];"
                    f"[x2]crop={cw}:{ch}:{cx}:{cy},scale=1080:{CAM_H}:flags=lanczos[cam];"
                    f"[x3]crop={sw}:{sh}:{sx}:{sy},scale=1080:{GAME_H}:flags=lanczos[gs];"
@@ -224,7 +259,11 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out: str, layou
                    f"[G][S]overlay=0:0:enable='{_enable(blocks, 'S')}'[GS];"
                    f"[GS][Z]overlay=0:0:enable='{_enable(blocks, 'Z')}'[L];"
                    f"[L]drawbox=x=0:y={CAM_H - 3}:w=1080:h=6:color=white@0.9:t=fill:"
-                   f"enable='{_enable(blocks, 'SZ')}'," + tail + audio)
+                   f"enable='{_enable(blocks, 'SZ')}'")
+            if counter:          # Twitch viewers, from the same pieces: the number changes as it is said
+                branch, compose = viewer_filters(layout, "x5", "LV")
+                fc += "[LV];" + branch + compose
+            fc += "," + tail + audio
         script = os.path.join(tmp, "graph.txt")
         open(script, "w").write(fc)
         ffmpeg("-f", "concat", "-safe", "0", "-i", os.path.join(tmp, "list.txt"), *filter_script_args(script),

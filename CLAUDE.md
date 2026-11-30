@@ -44,6 +44,47 @@ Hoy el modo es *streamer*; después vendrán vlog, podcast y tutorial (ver `docs
 - La tarea principal es la **v0.2 = primera versión funcional** (checklist abajo): que el autor pueda
   procesar un stream nuevo en su Mac solo con el CLI, sin scripts sueltos.
 
+## v0.3.1 — bugs del día 8 (2026-11-28), primer stream completo con la v0.3 por MCP
+
+Clips y compilado pasaron `verify` a la primera; `rename_project`, `fix_words`, `plan_summary`,
+`render_summary` y `export_project` funcionaron. Falló solo la unión del resumen:
+
+1. [x] **`summary/render.join` desfasa el audio**: une los capítulos con el concat demuxer y `-c copy`; cada
+   capítulo trae relleno AAC (priming/padding) y el audio unido quedó 0.20 s más largo que el video
+   (382.88 vs 383.08 s), desfase que crece capítulo a capítulo (se nota la sincronía al final). Cada
+   capítulo por separado está bien. Arreglo probado a mano ese día: video con concat demuxer `-c:v copy -an`;
+   audio decodificando cada capítulo con `atrim=duration=<cuadros/60>` + `concat=n=N:v=0:a=1` +
+   `apad,atrim=duration=<total>` → AAC; mux sin `-shortest`. Resultado: 377.15 s = 377.15 s, `verify` OK.
+   Test: dos capítulos sintéticos (lavfi) unidos deben dar audio = video ±1 cuadro.
+2. [x] **Silencios escondidos dentro de una palabra larga**: Whisper a veces alarga una palabra sobre una
+   pausa ("no" 7311.57–7313.55, "como" 7303.78–7305.30), así que `tighten` no parte ahí y `verify` marca
+   silencio en el resumen. Arreglo: al recortar, tratar como pausa cualquier palabra de más de ~1.2 s
+   (o medir el volumen del mic dentro de la palabra) y partir/recortar ahí.
+
+3. [x] **Función nueva: contador de espectadores de Twitch en los clips que hablan de espectadores**
+   (pedida por el autor el 2026-11-29/30). Alcance acotado a propósito: **solo** en clips donde el autor habla de
+   cuántos espectadores tiene ("tenemos 4 en Twitch", "mi récord", "tu marcador dice 8 pero tienes 3"); en los
+   demás clips no se usa. No hace falta un sistema general de overlays ni alertas.
+   - Desde el día 9 la escena de OBS tiene el contador bajo la facecam: caja 1080p `(256, 104, 64, 732)`
+     (w, h, x, y; en el lienzo 2560 = ×4/3). Va en el perfil de OBS: `"viewer_count": [256, 104, 64, 732]`;
+     si el perfil no lo trae (streams anteriores al día 9), la opción se ignora con un aviso.
+   - Clip: `"viewer_count": true` (también en `add_clip`/`update_clip`). Render: recortar esa caja de cada
+     segmento ya cuantizado (mismos cuadros que el clip, así el número cambia sincronizado con lo que se dice),
+     escalar ×1.75, fondo `black@0.55`, `overlay` arriba a la derecha (x=W-w-28, y=28), todo el clip.
+     Dentro de `blur_ranges`, desenfocarlo igual que el juego.
+   - Hecho a mano y aprobado por el autor en `2026-11-29 GTA VI dia 9 (solo chat de Twitch)/04 - Mi seguidor
+     número 100 en Twitch.mp4` (sirve de referencia visual).
+   - Skill: añadir a `skills/streamcut-editor/SKILL.md` que el editor active `viewer_count` solo cuando el clip
+     trata de espectadores (y nunca en los demás).
+
+**Hecho (2026-11-30), notas:** 1: `render.join_files` (video `-c:v copy`, audio decodificado por capítulo,
+`atrim` a cuadros/60, `concat`, `apad,atrim` al total, AAC una vez); test sintético de 4 capítulos: antes +99 ms,
+ahora 0. 2: `analyze.refine_long_words` mide el mic dentro de cada palabra de más de 1.2 s y la reduce al tramo
+con voz (render de clips y `summary plan`); día 8, rango 7303–7323.7: 2 cortes/16.0 s → 4 cortes/14.2 s.
+3: perfil `viewer_count` (lienzo 2560: `(342, 138, 85, 976)`, perfil `escena-2026-11-29` y
+`examples/layout.2026-11-29.json`), clip `"viewer_count": true`, `streamcut profile --viewer-count`,
+`detect_layout(viewer_count=…)`; clip 04 del día 9 re-renderizado igual al aprobado.
+
 ## v0.3 — bugs del primer stream real con la v0.2 (día 7, 2026-11-26) — corregir en este orden
 
 El día 7 (`~/Desktop/Streams/Clips/2026-11-26 GTA VI dia 7 (ya fuimos al tacon)/`, VOD

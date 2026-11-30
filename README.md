@@ -107,6 +107,7 @@ to it first, so one layout works for 1080p and 1440p versions of the same OBS sc
 * `audio_mic_track`: OBS track that only has your microphone (used for transcription and to detect reactions).
 * `audio_game_track`, `music_duck_db`: OBS track with only the game, and how far it is turned down where `music_ranges` mark copyrighted music.
 * `cam_popup`: `[x, y, width]` of the camera pop-up in the 1920×1080 summary (cover the facecam box).
+* `viewer_count` (optional): box of a Twitch viewer counter in the scene; clips with `"viewer_count": true` show it top right.
 * `zoom_y`: where the face punch-in (`Z`) sits inside the facecam box (0 = top, 1 = bottom).
 * `blur_pad`, `blur_clip`, `blur_summary`: censoring — pixels kept sharp around the facecam and blur strength.
 * One file per OBS scene: `examples/layout.2026-11-17.json` is the scene used since 2026-11-17.

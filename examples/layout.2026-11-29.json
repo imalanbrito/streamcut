@@ -1,0 +1,38 @@
+{
+ "cam": [
+  358,
+  276,
+  60,
+  662
+ ],
+ "game_full": [
+  810,
+  1440,
+  875,
+  0
+ ],
+ "game_split": [
+  1432,
+  1440,
+  564,
+  0
+ ],
+ "zoom_y": 0.85,
+ "cam_popup": [
+  26,
+  300,
+  600
+ ],
+ "cam_crop_w": 1200,
+ "audio_mix_track": 0,
+ "audio_mic_track": 3,
+ "font": "Poppins",
+ "blur_pad": 12,
+ "_comment": "OBS scene used since 2026-11-29: the 2026-11-17 scene plus a Twitch viewer counter under the facecam (1080p 256x104 at 64,732). Boxes are (w, h, x, y) on the 2560x1440 canvas.",
+ "viewer_count": [
+  342,
+  138,
+  85,
+  976
+ ]
+}

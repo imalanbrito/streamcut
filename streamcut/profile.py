@@ -256,7 +256,7 @@ def profile_path(name: str) -> str:
 
 
 def detect(src: str, name: str, candidate: int = 1, cam: tuple | None = None, base: Layout | None = None,
-           frames: int = 30) -> dict:
+           frames: int = 30, viewer_count: tuple | None = None) -> dict:
     """Detect facecam + audio tracks, write the profile JSON and a preview JPEG next to it.
     `candidate` picks another detected box (1 = best); `cam` = (w, h, x, y) on the 2560x1440 canvas
     overrides the detection. Returns {"profile", "preview", "cam", "candidates", "tracks"}."""
@@ -273,7 +273,8 @@ def detect(src: str, name: str, candidate: int = 1, cam: tuple | None = None, ba
     layout = Layout(**{**base.dump(), "cam": tuple(int(v) for v in cam),
                        "audio_mix_track": tracks["mix"] if tracks["mix"] is not None else base.audio_mix_track,
                        "audio_mic_track": tracks["mic"] if tracks["mic"] is not None else base.audio_mic_track,
-                       "audio_game_track": tracks["game"] if tracks["game"] is not None else base.audio_game_track})
+                       "audio_game_track": tracks["game"] if tracks["game"] is not None else base.audio_game_track,
+                       "viewer_count": tuple(int(v) for v in viewer_count) if viewer_count else base.viewer_count})
     path = profile_path(name)
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     data = {**layout.dump(), "_comment": f"Detected from {os.path.basename(src)}. Boxes are (w, h, x, y) on the "

@@ -118,18 +118,21 @@ def job_status(job_id: str | None = None) -> dict | list:
 
 
 @tool
-def detect_layout(src: str, name: str, candidate: int = 1, cam: list[int] | None = None) -> list:
+def detect_layout(src: str, name: str, candidate: int = 1, cam: list[int] | None = None,
+                  viewer_count: list[int] | None = None) -> list:
     """Detect the OBS scene of a recording — where the facecam is and which audio track is the mix, the
     game and the mic alone — and save it as a profile `name` (use it as `layout` in open_project).
     Returns the result and a preview image: the facecam box (yellow) and game crops (violet) on the
     stream, plus the vertical split / punch-in / full-game views. Check that the split view shows the
     whole face with no overlay border or game; if not, call again with candidate=2, 3 or with
-    cam=[w, h, x, y] on the 2560x1440 canvas. Takes ~30 s. Use it once per OBS scene, not per stream."""
+    cam=[w, h, x, y] on the 2560x1440 canvas. `viewer_count`: [w, h, x, y] of the scene's Twitch viewer
+    counter on the same canvas, if it has one. Takes ~30 s. Use it once per OBS scene, not per stream."""
     from .profile import detect
     src = os.path.abspath(os.path.expanduser(src))
     if not os.path.exists(src):
         raise FileNotFoundError(src)
-    r = detect(src, name, candidate, tuple(cam) if cam else None)
+    r = detect(src, name, candidate, tuple(cam) if cam else None,
+               viewer_count=tuple(viewer_count) if viewer_count else None)
     info = {k: r[k] for k in ("profile", "cam", "candidates", "tracks")}
     return [info, Image(path=r["preview"])]
 
@@ -231,7 +234,7 @@ def get_clip(clip_id: str) -> dict:
 @tool
 def add_clip(title: str, segs: list, keep: list[int] | None = None, sub_from: float | None = None,
              kind: str | None = None, blur_ranges: list | None = None, music_ranges: list | None = None,
-             mode: str | None = None, description: str | None = None) -> dict:
+             mode: str | None = None, description: str | None = None, viewer_count: bool | None = None) -> dict:
     """Add a clip. `segs`: [[start, end], ...] in VOD time, played in this order. `keep`: indices of
     segments not to trim (silent gameplay). `sub_from`: hide subtitles before this VOD time.
     `kind`: "compilado" for a compilation. `blur_ranges`: [[start, end], ...] VOD time to blur the game
@@ -239,13 +242,15 @@ def add_clip(title: str, segs: list, keep: list[int] | None = None, sub_from: fl
     (in-game radio, YouTube): there the game audio is turned down and the voice kept, so the platform
     does not mute the clip. `mode`: "cam" for camera-only scenes. `description`: text to post with the
     clip (hook + a question to comment + hashtags), saved next to the video as "NN - Title.txt".
+    `viewer_count`: true ONLY when the clip is about how many viewers the stream has ("tenemos 4 en
+    Twitch", a record): shows the scene's Twitch viewer counter top right (needs it in the OBS profile).
     Returns the clip with its id."""
     p = _project()
     cfg = p.clips()
     opts = {"keep": keep, "sub_from": P.to_seconds(sub_from) if sub_from is not None else None, "kind": kind,
             "blur_ranges": _seg_list(blur_ranges) if blur_ranges else None,
             "music_ranges": _seg_list(music_ranges) if music_ranges else None, "mode": mode,
-            "description": description}
+            "description": description, "viewer_count": viewer_count}
     clip = P.add_clip(cfg, title, _seg_list(segs), p.vod_duration(), **opts)
     p.save_clips(cfg)
     return clip

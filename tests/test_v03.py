@@ -283,3 +283,28 @@ def test_long_words_are_shrunk_so_tighten_cuts_the_pause(tmp_path):
     assert fixed[0]["e"] < 2.6 and fixed[1] == words[1]                                # short word untouched
     assert len(tighten([[1.5, 5.5]], words)) == 1 and len(tighten([[1.5, 5.5]], fixed)) == 2
     assert refine_long_words(words, None) == words
+
+
+# --- v0.3.1 / 3. Twitch viewer counter -------------------------------------------------------------------
+
+def test_viewer_counter_geometry_matches_the_approved_clip():
+    from streamcut.vertical import viewer_overlay
+    o = viewer_overlay((342, 138, 85, 976), 1.75)            # day 9 scene, 1080p 256x104
+    assert (o["w"], o["h"]) == (448, 182)                     # x1.75 of 256x104
+    bw, bh, bx, by = o["box"]
+    assert bx + bw == 1080 - 28 and by == 28                  # top right, 28 px in
+    assert (o["x"], o["y"]) == (bx + 8, by + 8)
+
+
+@needs_ffmpeg
+def test_clip_with_viewer_counter_renders_and_warns_without_it(vod, tmp_path, capsys):
+    from streamcut.config import Layout
+    from streamcut.verify import verify
+    from streamcut.vertical import render_clip
+    clip = {"id": "v", "title": "v", "segs": [[1.0, 3.0]], "keep": [0], "layout": [[0, 99, "S"]],
+            "viewer_count": True, "blur_ranges": [[1.5, 2.0]]}
+    out = render_clip(vod, clip, [], "", str(tmp_path / "v.mp4"), Layout(viewer_count=(342, 138, 85, 976)),
+                      work=str(tmp_path / "w"))
+    assert verify(out, check_silence=False).ok and _frames(out) == 120
+    render_clip(vod, clip, [], "", str(tmp_path / "v2.mp4"), Layout(), work=str(tmp_path / "w"))
+    assert "no viewer_count box" in capsys.readouterr().err
