@@ -7,8 +7,8 @@ the boss", "drop this clip") and an AI agent edits the stream using this engine.
 Transcription, candidate moments, vertical clips, summary plan/render, FCPXML export.
 
 ## 1.5 First working version (v0.2) ✅
-Clips and compilations run end to end from the CLI on a real VOD and match the legacy output.
-Still untested on real media: `summary render` / `fcpxml` and `transcribe`.
+Clips and compilations run end to end from the CLI on a real VOD and match the legacy output;
+`transcribe`, `summary render` and the FCPXML export were checked on the same VOD.
 * Fix `tighten` merge for non-chronological segments (`0 <= a - prev_end < 0.15`) + test
 * Port `blur_ranges` (clips) and `BLUR` (summary)
 * Final file names `NN - Title.mp4`, `Compilados/`; title never burned into the video by default
@@ -18,14 +18,26 @@ Still untested on real media: `summary render` / `fcpxml` and `transcribe`.
 ## 2. MCP server — first version ✅ (`streamcut mcp`, see `docs/MCP.md`)
 Expose the engine as tools so any MCP client (Claude Desktop, Claude Code, other agents) can drive it.
 Done: project, transcribe (job), candidates, search/read transcript, get_frame, preview_range (contact
-sheet), add/update/remove/get clip, render_clip (job, verified). Still to add: summary tools
-(`plan_summary`, `render_chapter`, `export_fcpxml`), a low-res video `preview`, transcript corrections.
+sheet), add/update/remove/get clip, render_clip (job, verified), transcript corrections (`fix_words`),
+summary tools (`plan_summary`, `render_summary`, `export_project`), creator profile, OBS scene detection.
+Still to add: a low-res video `preview`.
 Original list:
 * `transcribe(src)`, `candidates(top)`, `search_transcript(query)`
 * `get_frame(t)` → image, so the agent can look before deciding zooms and crops
 * `add_clip / update_clip / render_clip(id)`
 * `plan_summary(spec)`, `render_chapter(id)`, `export_fcpxml()`
 * `preview(t0, t1)` → low-res render for fast feedback
+
+## 2.2 Real streams (v0.3, v0.3.1) ✅
+Every bug found editing full streams through the MCP server fixed with a test: frame-exact pieces (no
+A/V drift), chapter join without AAC drift, pauses hidden in long words, relative project paths,
+transcript corrections. streamcut became general-purpose: creator profile + generic skill, guarded by
+`tests/test_generic.py`.
+
+## 2.3 v04 vertical style ✅
+Card / face framings with face tracking (YuNet), one-word captions, chat cards, handle pill, black and
+white ranges. Next: compose the frames with ffmpeg filters or in blocks (today ~2.5x real time in
+Python), and learn the framing rules from approved clips.
 
 ## 2.5 Editorial skill ✅
 `skills/streamcut-editor/SKILL.md`: workflow with the MCP tools, the channel's editorial criteria,
@@ -92,4 +104,7 @@ Work items:
 ## Known limitations
 * Zoom rectangles are static (no smooth Ken Burns).
 * `xfade` transition names depend on the ffmpeg version (`zoomin` needs ffmpeg ≥ 5).
-* Face tracking uses Haar cascades: fine for a webcam facing forward, weak in profile.
+* Face tracking (YuNet) works on the facecam box of the recording: a small facecam is enlarged a lot in
+  the v04 face framing; a separate camera recording is not supported yet.
+* v04 frames are composed in Python (~2.5 min per minute of clip on an M-series Mac).
+* Premiere Pro / DaVinci Resolve imports are validated with OpenTimelineIO, not yet in the apps.

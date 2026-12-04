@@ -1,0 +1,53 @@
+# AGENTS.md
+
+Instructions for AI agents (Claude, Codex, Cursor, Copilot, …) working with this repository.
+
+## If you were asked to edit a stream
+
+You are using streamcut, not changing it. Read
+[`docs/AGENT-GUIDE.md`](docs/AGENT-GUIDE.md) §5 and follow
+[`skills/streamcut-editor/SKILL.md`](skills/streamcut-editor/SKILL.md). Prefer the MCP server
+(`streamcut mcp`); without it, use the CLI with the same files.
+
+## If you were asked to change the code
+
+**Setup**
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[faces,mcp,dev]"
+pytest -q                 # fast, no media needed; ffmpeg-based tests skip without ffmpeg
+streamcut doctor
+```
+
+**Map**
+
+| Path | What |
+|---|---|
+| `streamcut/timeline.py` | Time math: `tighten` (trim to speech), `quantize` (whole frames), `map_time` (VOD → output) |
+| `streamcut/vertical.py` | Vertical clips, classic style (two ffmpeg stages) |
+| `streamcut/style_v04.py` | Vertical clips, v04 style (stage 1 of `vertical.py` + a Python frame compositor) |
+| `streamcut/summary/` | Supercut: `plan` (EDL), `render`, `timeline_model` → `fcpxml` / `xmeml` |
+| `streamcut/mcp_server.py`, `project.py` | MCP tools; project files under `<stream folder>/_trabajo/` |
+| `streamcut/creator.py`, `config.py` | Creator profile (`~/.streamcut/creator.json`), OBS profile (`Layout`) |
+| `streamcut/verify.py` | Post-render checks; every render must pass them |
+| `streamcut/webui/` | `streamcut ui`, read-only, standard library only |
+| `skills/streamcut-editor/` | The editorial skill; keep it in sync with the MCP tools |
+| `legacy/` | Old production scripts, reference only, never imported |
+
+**Rules** (the "hard-won rules" in [`CLAUDE.md`](CLAUDE.md) explain why)
+
+- Two times: everything is defined in **VOD seconds** and mapped to output time. Segments are
+  quantized to whole frames at 60 fps **after** `tighten`, and the same segments drive video, audio,
+  subtitles and effects.
+- Cut each segment as its own piece; never use several `-ss` in one filtergraph. Keep audio and video
+  the same length per piece. Support ffmpeg 4.4–9.x (`media.filter_script_args`, `audio.loudnorm()`).
+- Every render ends with `verify`; a change that breaks A/V sync is a bug even if it looks fine.
+- **streamcut is for any creator.** Nothing personal (names, folders, games, catchphrases, channel
+  numbers, scene names) goes in the package, the skill or the docs: it belongs in the creator
+  profile or the OBS profile. `tests/test_generic.py` enforces this.
+- Stream-dependent constants (boxes, tracks, fonts) live in the OBS profile, never in code.
+- Tests use no real media: JSON fixtures or 2–8 s synthetic clips made with ffmpeg `lavfi`.
+- Code, comments and commit messages in English. Never commit media, VODs, `words.json` or models.
+- When you add or change an MCP tool or a clip field, update `docs/MCP.md`, `docs/ARCHITECTURE.md`
+  and the skill.

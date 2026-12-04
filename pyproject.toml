@@ -4,12 +4,27 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "streamcut"
-version = "0.2.0"
-description = "Turn long stream recordings (OBS) into vertical clips and edited summaries with subtitles, sound effects and Final Cut Pro export."
+version = "0.4.0"
+description = "Turn long stream recordings (OBS) into vertical clips, a supercut summary and an editable Final Cut / Premiere / Resolve project, with an AI agent as the editor (MCP server + skill)."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
+keywords = ["streaming", "obs", "twitch", "tiktok", "shorts", "reels", "ffmpeg", "whisper", "subtitles", "mcp", "video-editing"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Topic :: Multimedia :: Video :: Conversion",
+    "Environment :: Console",
+]
 dependencies = ["numpy>=1.24", "faster-whisper>=1.0"]
+
+[project.urls]
+Homepage = "https://github.com/imalanbrito/streamcut"
+Documentation = "https://github.com/imalanbrito/streamcut#readme"
+Changelog = "https://github.com/imalanbrito/streamcut/blob/main/CHANGELOG.md"
+Issues = "https://github.com/imalanbrito/streamcut/issues"
 
 [project.optional-dependencies]
 faces = ["opencv-python-headless>=4.8", "Pillow>=10"]

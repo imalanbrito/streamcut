@@ -1,0 +1,29 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - name: ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg libxml2-utils
+      - name: install
+        run: pip install -e ".[faces,mcp,dev]"
+      - name: face model (for the v04 render test)
+        continue-on-error: true
+        run: python -c "from streamcut.faces import model_path; print(model_path())"
+      - name: tests
+        run: pytest -q

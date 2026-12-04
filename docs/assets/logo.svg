@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 120 120" role="img" aria-label="streamcut">
+  <title>streamcut</title>
+  <defs>
+    <clipPath id="sc-left"><polygon points="0,0 66,0 50,120 0,120"/></clipPath>
+    <clipPath id="sc-right"><polygon points="71,0 120,0 120,120 55,120"/></clipPath>
+  </defs>
+  <rect x="4" y="4" width="112" height="112" rx="28" fill="#1E1C2B"/>
+  <g clip-path="url(#sc-left)">
+    <rect x="24" y="36" width="72" height="13" rx="6.5" fill="#7CFF4F"/>
+    <rect x="24" y="53" width="72" height="13" rx="6.5" fill="#8B5CF6"/>
+    <rect x="24" y="70" width="72" height="13" rx="6.5" fill="#22D3EE"/>
+  </g>
+  <g clip-path="url(#sc-right)" transform="translate(4,4)">
+    <rect x="24" y="36" width="72" height="13" rx="6.5" fill="#7CFF4F"/>
+    <rect x="24" y="53" width="72" height="13" rx="6.5" fill="#8B5CF6"/>
+    <rect x="24" y="70" width="72" height="13" rx="6.5" fill="#FF3D71"/>
+  </g>
+</svg>

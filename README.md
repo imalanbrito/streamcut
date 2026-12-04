@@ -1,143 +1,246 @@
-# streamcut
+<p align="center">
+  <img src="docs/assets/logo.svg" width="140" alt="streamcut logo">
+</p>
 
-Turn long stream recordings (OBS) into **vertical clips** for TikTok / Reels / Shorts and into an
-**edited horizontal summary** in a "supercut" style — subtitles, dynamic cuts to the facecam,
-zooms, sound effects, transitions with J-cuts — plus an **editable Final Cut Pro project** so a
-human can keep polishing the edit.
+<h1 align="center">streamcut</h1>
 
-It started as the pipeline used to edit Zelda: Ocarina of Time streams with an AI assistant, and
-is meant to become the engine of an open-source app where you give editing instructions in a
-GUI and an AI agent does the edit (see [docs/ROADMAP.md](docs/ROADMAP.md)). Streaming is the first
-**content mode**; vlogs, talking-head/podcasts, tutorials and general content are planned as other
-modes on the same engine (roadmap §6).
+<p align="center">
+  <b>Turn a long stream recording into vertical clips, a supercut summary and an editable project — with an AI agent as your editor.</b>
+</p>
 
-> **Español:** streamcut convierte grabaciones largas de stream en clips verticales con subtítulos y
-> cortes dinámicos, y en un video resumen horizontal estilo *supercut* (zooms, efectos de sonido,
-> transiciones, stickers), además de exportar un proyecto editable de Final Cut Pro. Los comandos
-> están abajo; el flujo completo está en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). El modo
-> streamer es el primero; vlogs, podcasts, tutoriales y contenido general están planeados como otros
-> modos sobre el mismo motor (roadmap §6).
+<p align="center">
+  <a href="https://github.com/imalanbrito/streamcut/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/imalanbrito/streamcut"></a>
+  <a href="https://github.com/imalanbrito/streamcut/actions/workflows/tests.yml"><img alt="tests" src="https://github.com/imalanbrito/streamcut/actions/workflows/tests.yml/badge.svg"></a>
+  <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-blue">
+  <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MIT-green"></a>
+</p>
 
-## What it does
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="docs/AGENT-GUIDE.md">Use it with an AI agent</a> ·
+  <a href="docs/ARCHITECTURE.md">How it works</a> ·
+  <a href="#español">Español</a>
+</p>
 
-| Step | Command | Output |
-|---|---|---|
-| Transcribe the mic-only OBS track (faster-whisper, word timestamps) | `streamcut transcribe` | `words.json`, `segments.txt` |
-| Rank loud reactions with the transcript around them | `streamcut candidates` | list of moments to pick from |
-| Correct the transcript (names, catchphrases, misheard words); re-applied to the original every time | `streamcut fix` | `_trabajo/corrections.json` |
-| Face tracking for camera-only scenes | `streamcut faces` | `faces.json` |
-| Vertical clips 1080×1920 (split / game / face punch-in, auto-switched by mic level; word-highlight subtitles; optional blur censoring) and compilations, each verified after rendering | `streamcut clips` | `NN - Title.mp4`, `Compilados/Compilado N - Title.mp4` |
-| Check rendered files (A/V duration, silences, full decode) | `streamcut verify` | report, non-zero exit on failure |
-| Fallback compilation: join already rendered clips | `streamcut concat` | `.mp4` |
-| Check ffmpeg (libass, libx264) and the font | `streamcut doctor` | report |
-| Let an AI agent drive all of the above (MCP server: transcript search, frames, clips, renders) | `streamcut mcp` | see [docs/MCP.md](docs/MCP.md) |
-| Follow each stream in the browser: clips with player and verification, running jobs, VOD timeline, transcript | `streamcut ui <streams folder>` | local page at http://127.0.0.1:8765 |
-| Summary: resolve a spec (chapters + effects in stream time) into an edit decision list | `streamcut summary plan` | `plan.json` |
-| Summary: render 1920×1080/60 chapter by chapter and join | `streamcut summary render` | `summary.mp4` |
-| Summary: editable project — Final Cut Pro (FCPXML 1.10) or Premiere Pro / DaVinci Resolve (FCP7 XML + `.srt`) | `streamcut summary export --format fcpxml\|xmeml` | `.fcpxml` or `.xml` + `.srt`, and `media/` |
+---
 
-## Requirements
+You stream for three hours. streamcut transcribes it, finds the moments, and renders them as
+**1080×1920 clips for TikTok / Reels / Shorts**. Each clip gets word-by-word subtitles, cuts between
+the facecam and the game, and dead air trimmed out. streamcut also builds a **1920×1080 supercut
+summary** of the stream and an **editable project** for Final Cut Pro, Premiere Pro or DaVinci
+Resolve, so you can finish the edit by hand.
 
-* Python 3.10+
-* **ffmpeg** with libass and libx264. On macOS use `brew install ffmpeg-full` (the plain `ffmpeg`
-  formula has no libass) and put `/opt/homebrew/opt/ffmpeg-full/bin` first in `PATH` — see
-  [docs/INSTALL-macOS.md](docs/INSTALL-macOS.md). ffmpeg 4.4 through 9.x is supported.
-* Optional: `opencv-python-headless<5` for face tracking (`pip install -e ".[faces]"`)
-* Recommended: the **Poppins** font installed (`brew install --cask font-poppins`; any font name works via the layout file)
+streamcut does the mechanical work. The editorial work (which moments, how to shape them into a
+story, what to call them) is done by **you or by an AI agent**. streamcut ships an
+[MCP server](docs/MCP.md) and an [editorial skill](skills/streamcut-editor/SKILL.md) for that.
 
-```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -e ".[faces,dev]"
-streamcut doctor                             # should end with "all good"
+```
+"Today's stream is ~/Videos/VODs/2026-12-03 21-40-08.mp4.
+ Transcribe it and propose 5 clips; render the ones I approve."
 ```
 
-The first `transcribe` downloads the Whisper model (`small` by default) from Hugging Face. You can
-also pass a local model folder with `--model /path/to/faster-whisper-small`.
+## What you get
+
+| Output | Details |
+|---|---|
+| **Vertical clips** `NN - Title.mp4` | 1080×1920/60. Silences trimmed to the voice and long pauses split. Two styles: **classic** (split / face punch-in / game, switched by mic level, karaoke subtitles) and **v04** (game full screen with the facecam as a card, or the tracked face on top, one word at a time with a pop, chat messages drawn as cards, your channel name on a pill). Optional blur for nudity or names, and copyrighted music removed while the voice is kept. |
+| **Compilations** | Many moments of one topic, in order, as one vertical video. |
+| **Supercut summary** | 1920×1080/60 chapters with J-cuts, transitions, stickers, sound effects, camera pop-ups, zooms and a recurring meme. |
+| **Editable project** | Final Cut Pro (FCPXML 1.10), or Premiere Pro / DaVinci Resolve (FCP7 XML + `.srt`), with markers for the censored parts. |
+| **A text to post** | `NN - Title.txt` next to each clip: a hook, a question for the comments and hashtags. |
+| **Verification** | Every render is checked: audio and video within one frame, no unexpected silence, and a full decode with no errors. |
+
+Nothing is burned into the video as a title: **the title is the file name**.
+
+## How you use it
+
+```mermaid
+flowchart LR
+    VOD[OBS recording] --> T[transcribe]
+    T --> E{editor}
+    E -->|AI agent + skill, via MCP| C[clips.json / summary spec]
+    E -->|you, with the CLI| C
+    C --> R[render + verify]
+    R --> O[clips · summary · editable project]
+    O --> UI[streamcut ui: follow it in the browser]
+```
+
+1. **With an AI agent (recommended).** Connect the MCP server to Claude Desktop, Claude Code or any
+   MCP client and install the skill. The agent then transcribes the stream, maps it, proposes clips
+   with titles, waits for your OK, renders and verifies. → **[docs/AGENT-GUIDE.md](docs/AGENT-GUIDE.md)**
+2. **From the command line.** Write the clips JSON yourself and run `streamcut clips`.
+   → [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+3. **To watch it work.** Run `streamcut ui <clips folder>`, a local page with each stream's clips (with a
+   player), running jobs, a timeline of the VOD and the transcript.
 
 ## Quick start
 
-```bash
-SRC="recordings/2026-11-09 22-25-50.mp4"
-L=examples/layout.json                       # where the facecam / game sit in your OBS scene
+### 1. Install
 
-# 1. transcript + candidate moments
-streamcut --layout $L transcribe "$SRC" --work work --corrections examples/corrections.es.json
-streamcut --layout $L candidates --work work --top 25
+You need Python 3.10+ and **ffmpeg with libass and libx264**.
 
-# 2. vertical clips: write a clips JSON (see examples/clips.example.json), then
-streamcut --layout $L faces  clips.json --out work/faces.json      # only if some clips are camera-only
-streamcut --layout $L clips  clips.json --out output/clips     # verifies every render
-
-# 3. horizontal summary: write a spec (see examples/summary.example.json), then
-streamcut --layout $L summary plan   summary.json --words work/words.json --out work/plan.json
-streamcut --layout $L summary render work/plan.json --src "$SRC" --assets assets --work work/summary --out output/summary.mp4
-streamcut --layout $L summary fcpxml work/plan.json --spec summary.json --words work/words.json \
-          --src "$SRC" --assets assets --out "output/Final Cut/summary.fcpxml"
-```
-
-`assets/` holds your sound effects (`whoosh.wav`, `coin.wav`, … referenced by name in the spec)
-and inserts (memes, intros). **No media is included in this repository** — bring your own and
-mind the copyright of anything you publish.
-
-## Your creator profile
-
-streamcut and its editorial skill are the same for every creator; what is yours — language, where clips
-go and how stream folders are named, title style, what worked on your channel, words the transcriber
-keeps getting wrong — goes in `~/.streamcut/creator.json` (`streamcut creator --set ...`, or the agent
-asks you the first time). See [docs/CREATOR.md](docs/CREATOR.md) and `examples/creators/`.
-
-## The layout file (OBS profile)
-
-Let streamcut find it from one recording of your OBS scene:
+<details open>
+<summary><b>macOS</b> (tested on Apple Silicon)</summary>
 
 ```bash
-streamcut profile "recordings/2026-11-22 14-55-53.mp4" --name my-scene
-# -> ~/.streamcut/profiles/my-scene.json + my-scene.jpg (check the preview), then:
-streamcut --layout my-scene clips clips.json --out output/clips
+brew install ffmpeg-full
+brew install --cask font-poppins
+echo 'export PATH="/opt/homebrew/opt/ffmpeg-full/bin:$PATH"' >> ~/.zshrc
+source ~/.zshrc
 ```
 
-It finds the facecam box (overlay edges that stay put while the game moves; the overlay's own frame
-is trimmed) and which audio track is the mix, the game and the mic alone (the mix is the sum of the
-other two). If the box is wrong, try `--candidate 2` or give it with `--cam w,h,x,y`.
+The plain `ffmpeg` formula has no libass (no subtitles); `ffmpeg-full` does, but it is keg-only, so
+it goes first in `PATH`. Details: [docs/INSTALL-macOS.md](docs/INSTALL-macOS.md).
+</details>
 
+<details>
+<summary><b>Linux</b> (Debian / Ubuntu)</summary>
 
-All boxes are `(w, h, x, y)` on a **2560×1440 canvas**; recordings of any resolution are scaled
-to it first, so one layout works for 1080p and 1440p versions of the same OBS scene.
-
-```json
-{ "cam": [352, 272, 2, 1166], "game_full": [810, 1440, 875, 0], "game_split": [1432, 1440, 564, 0],
-  "cam_crop_w": 1200, "audio_mix_track": 0, "audio_mic_track": 3, "font": "Poppins" }
+```bash
+sudo apt install ffmpeg python3-venv
 ```
 
-* `cam`: the facecam box in your scene.
-* `game_full` / `game_split`: what part of the game is shown in the vertical "game" and "split" views.
-* `audio_mic_track`: OBS track that only has your microphone (used for transcription and to detect reactions).
-* `audio_game_track`, `music_duck_db`: OBS track with only the game, and how far it is turned down where `music_ranges` mark copyrighted music.
-* `cam_popup`: `[x, y, width]` of the camera pop-up in the 1920×1080 summary (cover the facecam box).
-* `chat` (optional): box of the chat overlay, blurred in summaries with `"blur_chat": true`.
-* `game_strip`: game band under the face in style v04.
-* `viewer_count` (optional): box of a Twitch viewer counter in the scene; clips with `"viewer_count": true` show it top right.
-* `zoom_y`: where the face punch-in (`Z`) sits inside the facecam box (0 = top, 1 = bottom).
-* `blur_pad`, `blur_clip`, `blur_summary`: censoring — pixels kept sharp around the facecam and blur strength.
-* One file per OBS scene: `examples/layout.2026-11-17.json` is the scene used since 2026-11-17.
+Install the [Poppins](https://fonts.google.com/specimen/Poppins) font in `~/.local/share/fonts`, or
+set another font in your OBS profile.
+</details>
 
-## Hard-won details
+<details>
+<summary><b>Windows</b> (not tested yet)</summary>
 
-These are encoded in the code; they are the reason clips stay in sync:
+Use WSL2 with the Linux steps above. Native Windows should work with an ffmpeg build that has libass
+(e.g. the "full" builds from gyan.dev), but nobody has tried it yet. Reports are welcome.
+</details>
 
-* Each cut is written as its own piece with **video and audio forced to the same length**
-  (`-t` on the output + `trim`). Cutting many segments in one ffmpeg graph drifts the voice
-  ahead of the lips, a bit more at every cut.
-* In the summary, each chapter item is read by **two demuxers** (one for video, one for audio).
-  With a single one, `xfade` makes ffmpeg buffer the next scene in RAM until it is killed.
-* Zooms are clipped to the shot they start in, and camera pop-ups never overlap a transition.
-* Whisper runs on the **mic-only track**: on the mixed track it hallucinates over game music.
+Then install streamcut:
+
+```bash
+git clone https://github.com/imalanbrito/streamcut.git
+cd streamcut
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e ".[faces,mcp]"
+streamcut doctor          # should end with "all good"
+```
+
+Extras: `faces` installs OpenCV + Pillow, needed for face tracking and the v04 style. `mcp` installs
+the server for AI agents. `dev` installs pytest.
+
+### 2. Tell streamcut who you are (once)
+
+Your creator profile, `~/.streamcut/creator.json`, holds your settings: the language you stream in,
+where clips go, how stream folders are named, your title style, and words the transcriber gets wrong.
+An agent asks you these the first time. By hand:
+
+```bash
+streamcut creator --set language=en clips_root=~/Videos/Clips "folder_pattern={date} {theme}"
+```
+
+See [docs/CREATOR.md](docs/CREATOR.md) and [`examples/creators/`](examples/creators).
+
+### 3. Teach it your OBS scene (once per scene)
+
+```bash
+streamcut profile "$HOME/Videos/VODs/2026-12-03 21-40-08.mp4" --name my-scene
+# -> ~/.streamcut/profiles/my-scene.json + my-scene.jpg (open the preview and check it)
+streamcut creator --set obs_profile=my-scene
+```
+
+Commands without `--layout` use this profile from then on. It finds where the facecam sits and which audio track is the mix, the game and the **mic alone**.
+**Record your mic on its own OBS audio track**: streamcut transcribes it and uses it to detect
+reactions. Without it, Whisper hallucinates over the game music.
+
+### 4. Edit a stream
+
+With an agent, ask in plain words: *"Edit yesterday's stream, it's at …"*.
+[docs/AGENT-GUIDE.md](docs/AGENT-GUIDE.md) covers it step by step.
+
+With the CLI:
+
+```bash
+SRC="$HOME/Videos/VODs/2026-12-03 21-40-08.mp4"
+OUT="$HOME/Videos/Clips/2026-12-03 first stream"
+
+streamcut transcribe "$SRC" --work "$OUT/_trabajo"            # ~10 min for a 3 h stream
+streamcut candidates --work "$OUT/_trabajo" --top 30          # loud reactions + what was said
+# write $OUT/_trabajo/clips.json (see examples/clips.example.json), then:
+streamcut clips "$OUT/_trabajo/clips.json" --out "$OUT"       # renders and verifies every clip
+```
+
+The supercut summary and the editable project:
+
+```bash
+streamcut summary plan   summary.json --words "$OUT/_trabajo/words.json" --out plan.json
+streamcut summary render plan.json --src "$SRC" --assets assets --work work --out summary.mp4
+streamcut summary export plan.json --format fcpxml --spec summary.json --words "$OUT/_trabajo/words.json" \
+          --src "$SRC" --assets assets --out "Final Cut/summary.fcpxml"      # or --format xmeml
+```
+
+**No media is included in this repository.** Bring your own sound effects and inserts (`assets/`),
+and mind the copyright of anything you publish.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `streamcut doctor` | Check ffmpeg (libass, libx264), OpenCV, the face model and the font |
+| `streamcut creator` | Show or edit your creator profile |
+| `streamcut profile` | Detect your OBS scene from one recording |
+| `streamcut transcribe` | Mic track → word timestamps (faster-whisper, 15-min blocks, resumable) |
+| `streamcut fix` | Correct the transcript (names, slang); re-applied every time |
+| `streamcut candidates` | Rank the loudest reactions with the transcript around them |
+| `streamcut faces` | Face tracking for camera-only clips |
+| `streamcut clips` | Render (and verify) vertical clips and compilations |
+| `streamcut verify` | Check any rendered file |
+| `streamcut summary plan / render / export` | Supercut summary and editable project |
+| `streamcut mcp` | MCP server for AI agents ([docs/MCP.md](docs/MCP.md)) |
+| `streamcut ui` | Local page to follow each stream (http://127.0.0.1:8765) |
+
+## Documentation
+
+| | |
+|---|---|
+| [docs/AGENT-GUIDE.md](docs/AGENT-GUIDE.md) | Edit a stream with an AI agent: setup, first session, prompts that work, reviewing |
+| [skills/streamcut-editor/SKILL.md](skills/streamcut-editor/SKILL.md) | The editorial skill the agent follows |
+| [docs/MCP.md](docs/MCP.md) | MCP server: connecting it, every tool |
+| [docs/CREATOR.md](docs/CREATOR.md) | Creator profile fields |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Pipeline, `clips.json`, summary spec, OBS profile, rendering notes |
+| [docs/INSTALL-macOS.md](docs/INSTALL-macOS.md) | Step-by-step macOS install (Spanish) |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Where this is going |
+| [AGENTS.md](AGENTS.md) | For AI agents working in this repository |
+| [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md) | Contributing, release notes |
+
+## Good to know
+
+- **Tested on real streams.** Every feature was used on real 2–3 h Twitch streams recorded with OBS,
+  on macOS with ffmpeg 9. Linux should work the same way. Windows is untested.
+- **The facecam is enlarged in the v04 face framing.** A small facecam (~280×210 px in a 1080p scene)
+  is blown up ~5x, so a bigger camera in the scene, or a separate camera recording, looks much sharper.
+- **Speed** on an M-series Mac: a 3-hour stream transcribes in ~10 min, and a 1-minute v04 clip renders
+  in ~2.5 min (the v04 frames are composed in Python).
+- **Privacy:** everything runs on your machine. The only downloads are the Whisper model (Hugging Face)
+  and the face detection model (OpenCV Zoo), each fetched once.
 
 ## Status
 
-v0.2: clips and compilations run end to end from the CLI on a real VOD (2026-11-22). See [docs/ROADMAP.md](docs/ROADMAP.md) for the
-plan: the MCP server (first version in [docs/MCP.md](docs/MCP.md)), a web GUI, and Premiere / DaVinci Resolve export.
+**v0.4**: clips (classic and v04 styles), compilations, supercut summary, Final Cut / Premiere / Resolve
+export, MCP server, editorial skill and a read-only web UI. Streams are the first content mode; vlogs,
+podcasts and tutorials are planned on the same engine. See [docs/ROADMAP.md](docs/ROADMAP.md) and
+[CHANGELOG.md](CHANGELOG.md).
+
+## Español
+
+streamcut convierte la grabación de un stream (OBS) en **clips verticales** para TikTok / Reels / Shorts
+con subtítulos palabra por palabra, en un **resumen horizontal** estilo *supercut* y en un **proyecto
+editable** de Final Cut Pro, Premiere Pro o DaVinci Resolve. Un **agente de IA** (Claude Desktop,
+Claude Code o cualquier cliente MCP) hace de editor: transcribe, encuentra los momentos, propone
+clips con título, espera tu visto bueno y los renderiza.
+
+- Instalación paso a paso en Mac: [docs/INSTALL-macOS.md](docs/INSTALL-macOS.md)
+- Usarlo con un agente de IA (Claude Desktop / Claude Code): [docs/AGENT-GUIDE.md](docs/AGENT-GUIDE.md)
+- Tu perfil de creador (idioma, carpetas, estilo de títulos): [docs/CREATOR.md](docs/CREATOR.md)
+
+Todo corre en tu computadora y el repositorio no incluye media: trae tus propios efectos y cuida los
+derechos de lo que publiques.
 
 ## License
 
-MIT
+[MIT](LICENSE)

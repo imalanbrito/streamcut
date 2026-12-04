@@ -16,8 +16,11 @@ SHIPPED = (glob.glob(os.path.join(ROOT, "streamcut", "**", "*.py"), recursive=Tr
            + glob.glob(os.path.join(ROOT, "streamcut", "**", "*.html"), recursive=True)
            + glob.glob(os.path.join(ROOT, "skills", "**", "*.md"), recursive=True)
            + [os.path.join(ROOT, f) for f in ("README.md", "docs/MCP.md", "docs/CREATOR.md", "docs/INSTALL-macOS.md",
-                                               "docs/ARCHITECTURE.md")]
+                                               "docs/ARCHITECTURE.md", "docs/AGENT-GUIDE.md", "docs/ROADMAP.md",
+                                               "AGENTS.md", "CHANGELOG.md", "CONTRIBUTING.md")]
            + glob.glob(os.path.join(ROOT, "examples", "creators", "*.json")))
+
+REPO_URL = "imalanbrito/streamcut"   # owner/repo in the repository links and badges
 
 PERSONAL = [r"tac[oó]n", r"taconcito", r"[vbm]eltac[oó]n|meltakon", r"desktop/streams", r"\bgta\b", r"\blucía\b",
             r"\balan\b", r"imalanbrito", r"ladies night", r"1000 seguidores", r"escena-2026", r"streamermexicano",
@@ -27,6 +30,7 @@ PERSONAL = [r"tac[oó]n", r"taconcito", r"[vbm]eltac[oó]n|meltakon", r"desktop/
 @pytest.mark.parametrize("path", sorted(p for p in SHIPPED if os.path.exists(p)), ids=lambda p: os.path.relpath(p, ROOT))
 def test_no_creator_specific_data_ships(path):
     text = open(path, encoding="utf-8").read().lower()
+    text = text.replace(REPO_URL, "")                           # the repository's own address is fine
     hits = sorted({m.group(0) for pat in PERSONAL for m in re.finditer(pat, text)})
     assert not hits, f"{os.path.relpath(path, ROOT)} contains creator-specific data {hits}: move it to a creator profile"
 

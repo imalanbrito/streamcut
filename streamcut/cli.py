@@ -8,6 +8,15 @@ import os
 from .config import Layout
 
 
+def _default_layout() -> str | None:
+    """Without --layout, the creator profile's OBS profile (if it exists), like the MCP server does."""
+    from . import creator
+    from .config import resolve_layout
+    name = creator.load().get("obs_profile")
+    path = resolve_layout(name) if name else None
+    return path if path and os.path.exists(path) else None
+
+
 def _project_name(a) -> str:
     """--name, or the creator's editable_name for the date at the start of the output file name."""
     import re
@@ -20,6 +29,8 @@ def _project_name(a) -> str:
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="streamcut", description="Turn stream recordings into clips and summaries.")
+    from . import __version__
+    p.add_argument("--version", action="version", version=f"streamcut {__version__}")
     p.add_argument("--layout", help="OBS profile: a layout JSON path or a saved profile name (see `streamcut profile`)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -36,7 +47,7 @@ def main(argv=None):
     c.add_argument("--top", type=int, default=25)
     c.add_argument("--out", help="also write the list as JSON")
 
-    f = sub.add_parser("faces", help="track the face for camera-only clips (needs opencv-python-headless<5)")
+    f = sub.add_parser("faces", help="track the face for camera-only clips (needs the [faces] extra)")
     f.add_argument("clips_json")
     f.add_argument("--out", required=True)
 
@@ -117,6 +128,8 @@ def main(argv=None):
     se.add_argument("--name", default=None, help="project name (default: the creator profile's editable_name)")
 
     a = p.parse_args(argv)
+    if not a.layout and a.cmd != "profile":
+        a.layout = _default_layout()
     layout = Layout.load(a.layout)
 
     if a.cmd == "transcribe":

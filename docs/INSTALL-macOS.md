@@ -27,13 +27,19 @@ which ffmpeg
 
 ## 2. Paquete (venv)
 
-Desde la carpeta del repo. El extra `faces` instala `opencv-python-headless<5` (solo hace falta para
-clips en modo cámara); `pytest` corre los tests rápidos, sin video; `streamcut doctor` revisa ffmpeg,
+```bash
+git clone https://github.com/imalanbrito/streamcut.git
+cd streamcut
+```
+
+Desde la carpeta del repo. El extra `faces` instala OpenCV y Pillow (seguimiento de cara: clips en modo
+cámara y estilo v04; el modelo YuNet se descarga una vez a `~/.streamcut/models/`); `mcp` instala el
+servidor para agentes de IA; `pytest` corre los tests rápidos, sin video; `streamcut doctor` revisa ffmpeg,
 los filtros, libx264 y la fuente.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[faces,dev]"
+pip install -e ".[faces,mcp,dev]"
 pytest -q
 streamcut doctor
 ```
@@ -76,3 +82,8 @@ error. Para revisar archivos sueltos: `streamcut verify archivo.mp4 ...`.
 
 En la Mac no hay límite de tiempo por comando: los clips largos y los compilados se renderizan de
 una sola vez.
+
+## 5. Con un agente de IA (Claude Desktop, Claude Code u otro cliente MCP)
+
+Conectar el servidor MCP e instalar la skill toma unos minutos; después le pides al agente, en tus
+palabras, que edite el stream. Paso a paso: [AGENT-GUIDE.md](AGENT-GUIDE.md).

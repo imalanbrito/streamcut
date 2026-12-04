@@ -1,5 +1,7 @@
 # MCP server
 
+New here? Start with the step-by-step [AI agent guide](AGENT-GUIDE.md); this page is the reference.
+
 `streamcut mcp` runs an MCP server on stdio, so an AI agent (Claude Desktop, Claude Code, any MCP
 client) can edit a stream: open the project, transcribe, search the transcript, look at frames, write
 clips and render them.
@@ -99,5 +101,6 @@ safety rules (blur nudity, no chat users' names, avoid copyrighted music).
 - **Claude Code**: copy or link the folder into `~/.claude/skills/` (all projects) or
   `<project>/.claude/skills/` (one project):
   `ln -s "$PWD/skills/streamcut-editor" ~/.claude/skills/streamcut-editor`
-- **Claude Desktop / claude.ai**: zip the `streamcut-editor` folder and upload it in
-  Settings → Capabilities → Skills.
+- **Claude Desktop / claude.ai**: download `streamcut-editor.zip` from the latest release (or zip the
+  `streamcut-editor` folder) and upload it in Settings → Capabilities → Skills.
+- **Other agents**: add `SKILL.md` to the agent's instructions.
