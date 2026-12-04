@@ -1,4 +1,6 @@
-# Instalación en macOS (probada en Apple Silicon, macOS 27, 2026-11-22)
+# Instalación en macOS (probada en Apple Silicon)
+
+**Español** · [English](INSTALL-macOS.en.md)
 
 Los bloques de comandos no llevan comentarios para que se puedan copiar y pegar tal cual: zsh, en
 modo interactivo, no trata `#` como comentario e intenta ejecutar el texto.
@@ -62,7 +64,8 @@ bloque que faltaba; si ya estaba completa no repite nada (`--force` empieza de c
 
 Primero, una sola vez: el perfil de creador (`streamcut creator --set language=es clips_root=~/Videos/Clips`,
 ver `docs/CREATOR.md`) y el perfil de tu escena de OBS (`streamcut profile <una grabación> --name mi-escena`).
-`L` es ese perfil de OBS. Entre `candidates` y `clips` se escribe `$OUT/_trabajo/clips.json` (formato en
+`L` es ese perfil de OBS (si lo guardaste como `obs_profile` en tu perfil de creador, puedes omitir
+`--layout`). Entre `candidates` y `clips` se escribe `$OUT/_trabajo/clips.json` (formato en
 `docs/ARCHITECTURE.md`).
 
 ```bash
@@ -79,9 +82,6 @@ streamcut --layout $L clips "$OUT/_trabajo/clips.json" --out "$OUT"
 para temporales (se borran al terminar cada clip) y **verifica cada render**: si alguno falla
 (duraciones de audio/video distintas, silencios, errores de decodificación) lo dice y termina con
 error. Para revisar archivos sueltos: `streamcut verify archivo.mp4 ...`.
-
-En la Mac no hay límite de tiempo por comando: los clips largos y los compilados se renderizan de
-una sola vez.
 
 ## 5. Con un agente de IA (Claude Desktop, Claude Code u otro cliente MCP)
 

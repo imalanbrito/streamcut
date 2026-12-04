@@ -15,9 +15,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHIPPED = (glob.glob(os.path.join(ROOT, "streamcut", "**", "*.py"), recursive=True)
            + glob.glob(os.path.join(ROOT, "streamcut", "**", "*.html"), recursive=True)
            + glob.glob(os.path.join(ROOT, "skills", "**", "*.md"), recursive=True)
-           + [os.path.join(ROOT, f) for f in ("README.md", "docs/MCP.md", "docs/CREATOR.md", "docs/INSTALL-macOS.md",
-                                               "docs/ARCHITECTURE.md", "docs/AGENT-GUIDE.md", "docs/ROADMAP.md",
-                                               "AGENTS.md", "CHANGELOG.md", "CONTRIBUTING.md")]
+           + glob.glob(os.path.join(ROOT, "docs", "*.md"))                       # user docs, Spanish and English
+           + [p for p in glob.glob(os.path.join(ROOT, "*.md")) if not p.endswith("CLAUDE.md")]
            + glob.glob(os.path.join(ROOT, "examples", "creators", "*.json")))
 
 REPO_URL = "imalanbrito/streamcut"   # owner/repo in the repository links and badges

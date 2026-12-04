@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "streamcut"
 version = "0.4.0"
 description = "Turn long stream recordings (OBS) into vertical clips, a supercut summary and an editable Final Cut / Premiere / Resolve project, with an AI agent as the editor (MCP server + skill)."
-readme = "README.md"
+readme = "README.en.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 keywords = ["streaming", "obs", "twitch", "tiktok", "shorts", "reels", "ffmpeg", "whisper", "subtitles", "mcp", "video-editing"]

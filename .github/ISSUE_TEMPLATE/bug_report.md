@@ -1,25 +1,26 @@
 ---
-name: Bug report
-about: Something failed or a clip came out wrong
+name: Reportar un error / Bug report
+about: Algo falló o un clip salió mal / Something failed or a clip came out wrong
 labels: bug
 ---
 
-**What happened**
+**Qué pasó / What happened**
 
 
-**What you ran** (command, or what you asked the agent)
+**Qué corriste / What you ran** (comando, o lo que le pediste al agente / command, or what you asked the agent)
 
 
-**`streamcut doctor` output**
-
-```
-```
-
-**`streamcut verify <file>` output** (if it is about a rendered video)
+**Salida de `streamcut doctor` / `streamcut doctor` output**
 
 ```
 ```
 
-**System**: OS, Python version, how you use it (CLI / Claude Desktop / Claude Code / other MCP client)
+**Salida de `streamcut verify <archivo>`** (si es sobre un video renderizado / if it is about a rendered video)
 
-<!-- Please don't attach stream recordings or anything showing other people's personal data. -->
+```
+```
+
+**Sistema / System**: sistema operativo, versión de Python, cómo lo usas (terminal / Claude Desktop / Claude Code / otro cliente MCP)
+
+<!-- Por favor no adjuntes grabaciones de streams ni nada con datos personales de otras personas.
+     Please don't attach stream recordings or anything showing other people's personal data. -->

@@ -1,36 +1,38 @@
-# Creator profile
+# Perfil de creador
 
-streamcut, its MCP server and the editorial skill are the same for everyone. What belongs to one creator
-lives in `~/.streamcut/creator.json` (or the file named by `$STREAMCUT_CREATOR`), never in the code:
+**Español** · [English](CREATOR.en.md)
 
-| Field | What it is | Default |
+streamcut, su servidor MCP y la skill editorial son iguales para todos. Lo que es de cada creador vive
+en `~/.streamcut/creator.json` (o en el archivo que indique `$STREAMCUT_CREATOR`), nunca en el código:
+
+| Campo | Qué es | Por defecto |
 |---|---|---|
-| `language` | Language spoken on stream (Whisper code: `es`, `en`, ...) | detected automatically |
-| `ui_language` | Language of the labels streamcut writes (markers, job names) and of the web UI: `en` / `es` | `en` |
-| `audience`, `platforms` | Who watches, where clips go | — / TikTok, Reels, Shorts |
-| `clips_root` | Folder with one sub-folder per stream | `~/Videos/streamcut` |
-| `folder_pattern` | Stream folder name: `{date}`, `{game}`, `{n}`, `{theme}` | `{date} {theme}` |
-| `summary_file`, `editable_name` | Summary video / editable project names (`{date}`) | `Summary {date}.mp4` / `Summary {date} (editable)` |
-| `obs_profile` | OBS scene profile used by default (`streamcut profile`) | — |
-| `clip_length` | Target clip length, seconds | `[40, 65]` |
-| `title_style`, `title_examples` | How titles should sound, with examples | — |
-| `description_style`, `hashtags` | Text posted with each clip | — |
-| `editorial_notes` | What worked or flopped on this channel; the agent follows it over general advice | — |
-| `corrections_map` | Words the transcriber keeps getting wrong → right; applied after every transcription | `{}` |
-| `style` | Vertical clip style: `classic` or `v04` (card / face, one word at a time) | `classic` |
-| `handle` | Channel name on a pill all through v04 clips (`""` = none) | `""` |
-| `handle_color`, `accent_color` | v04 colours (RGB): the pill; key words and chat cards | purple / yellow |
-| `key_words` | Words always shown in the accent colour in v04 captions | `[]` |
+| `language` | Idioma en que hablas en el stream (código de Whisper: `es`, `en`, ...) | se detecta solo |
+| `ui_language` | Idioma de los textos que escribe streamcut (marcadores, nombres de trabajos) y de la página web: `en` / `es` | `en` |
+| `audience`, `platforms` | Quién te ve, dónde publicas los clips | — / TikTok, Reels, Shorts |
+| `clips_root` | Carpeta con una subcarpeta por stream | `~/Videos/streamcut` |
+| `folder_pattern` | Nombre de la carpeta de cada stream: `{date}`, `{game}`, `{n}`, `{theme}` | `{date} {theme}` |
+| `summary_file`, `editable_name` | Nombres del video resumen / del proyecto editable (`{date}`) | `Summary {date}.mp4` / `Summary {date} (editable)` |
+| `obs_profile` | Perfil de escena de OBS por defecto (`streamcut profile`) | — |
+| `clip_length` | Duración buscada de los clips, en segundos | `[40, 65]` |
+| `title_style`, `title_examples` | Cómo deben sonar los títulos, con ejemplos | — |
+| `description_style`, `hashtags` | Texto que se publica con cada clip | — |
+| `editorial_notes` | Qué funcionó o no en tu canal; el agente lo sigue por encima de los consejos generales | — |
+| `corrections_map` | Palabras que la transcripción escribe mal → bien; se aplica después de cada transcripción | `{}` |
+| `style` | Estilo de los clips verticales: `classic` o `v04` (tarjeta / cara, una palabra a la vez) | `classic` |
+| `handle` | Nombre del canal en una pastilla durante todo el clip v04 (`""` = ninguno) | `""` |
+| `handle_color`, `accent_color` | Colores del v04 (RGB): la pastilla; palabras clave y tarjetas de chat | morado / amarillo |
+| `key_words` | Palabras que siempre salen en el color de acento en los subtítulos v04 | `[]` |
 
 ```bash
-streamcut creator                                  # show it (and what is still missing)
-streamcut creator --set language=en "folder_pattern={date} {theme}" 'hashtags=["#shorts"]'
+streamcut creator                                  # muéstralo (y lo que todavía falta)
+streamcut creator --set language=es "folder_pattern={date} {theme}" 'hashtags=["#shorts"]'
 ```
 
-With the MCP server the agent does this itself: `creator_profile()` tells it what is missing, it asks the
-creator in one message and saves the answers with `save_creator_profile`. Examples:
+Con el servidor MCP lo hace el agente: `creator_profile()` le dice qué falta, te lo pregunta en un
+mensaje y guarda las respuestas con `save_creator_profile`. Ejemplos:
 `examples/creators/streamer-es.json`, `examples/creators/streamer-en.json`.
 
-Keeping streamcut general is enforced by `tests/test_generic.py`: it fails if a creator's personal data
-(names, folders, catchphrases, games, channel numbers) shows up in the package, the skill or the docs
-that ship with them.
+`tests/test_generic.py` se encarga de que streamcut siga siendo de uso general: falla si los datos
+personales de un creador (nombres, carpetas, frases, juegos, cifras del canal) aparecen en el paquete,
+la skill o la documentación que se distribuye con ellos.

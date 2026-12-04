@@ -5,7 +5,7 @@ Instructions for AI agents (Claude, Codex, Cursor, Copilot, …) working with th
 ## If you were asked to edit a stream
 
 You are using streamcut, not changing it. Read
-[`docs/AGENT-GUIDE.md`](docs/AGENT-GUIDE.md) §5 and follow
+[`docs/AGENT-GUIDE.en.md`](docs/AGENT-GUIDE.en.md) §5 (Spanish: [`docs/AGENT-GUIDE.md`](docs/AGENT-GUIDE.md)) and follow
 [`skills/streamcut-editor/SKILL.md`](skills/streamcut-editor/SKILL.md). Prefer the MCP server
 (`streamcut mcp`); without it, use the CLI with the same files.
 
@@ -49,5 +49,7 @@ streamcut doctor
 - Stream-dependent constants (boxes, tracks, fonts) live in the OBS profile, never in code.
 - Tests use no real media: JSON fixtures or 2–8 s synthetic clips made with ffmpeg `lavfi`.
 - Code, comments and commit messages in English. Never commit media, VODs, `words.json` or models.
-- When you add or change an MCP tool or a clip field, update `docs/MCP.md`, `docs/ARCHITECTURE.md`
-  and the skill.
+- When you add or change an MCP tool or a clip field, update `docs/MCP.md` and `docs/MCP.en.md`,
+  `docs/ARCHITECTURE.md` and the skill.
+- User docs are in Spanish (`*.md`, the main version) and English (`*.en.md`): change both. The skill,
+  `AGENTS.md`, `docs/ARCHITECTURE.md` and `docs/ROADMAP.md` are English only.

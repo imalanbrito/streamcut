@@ -1,21 +1,24 @@
-# MCP server
+# Servidor MCP
 
-New here? Start with the step-by-step [AI agent guide](AGENT-GUIDE.md); this page is the reference.
+**Español** · [English](MCP.en.md)
 
-`streamcut mcp` runs an MCP server on stdio, so an AI agent (Claude Desktop, Claude Code, any MCP
-client) can edit a stream: open the project, transcribe, search the transcript, look at frames, write
-clips and render them.
+¿Eres nuevo? Empieza con la [guía para agentes de IA](AGENT-GUIDE.md), paso a paso; esta página es la
+referencia.
+
+`streamcut mcp` corre un servidor MCP por stdio para que un agente de IA (Claude Desktop, Claude Code,
+cualquier cliente MCP) edite un stream: abrir el proyecto, transcribir, buscar en la transcripción,
+ver cuadros del video, escribir clips y renderizarlos.
 
 ```bash
 pip install -e ".[mcp]"
 streamcut mcp
 ```
 
-## Connect it
+## Conectarlo
 
-The client starts the server itself, so give it the full path of the `streamcut` executable inside
-the venv. GUI apps (Claude Desktop) do **not** read `~/.zshrc`: put the ffmpeg with libass on the
-`PATH` in the config.
+El cliente inicia el servidor por su cuenta, así que dale la ruta completa del ejecutable `streamcut`
+dentro del venv. Las apps con ventana (Claude Desktop) **no** leen `~/.zshrc`: pon en la configuración
+un `PATH` con el ffmpeg que trae libass.
 
 **Claude Desktop** — `~/Library/Application Support/Claude/claude_desktop_config.json`:
 
@@ -23,7 +26,7 @@ the venv. GUI apps (Claude Desktop) do **not** read `~/.zshrc`: put the ffmpeg w
 {
   "mcpServers": {
     "streamcut": {
-      "command": "/ABSOLUTE/PATH/TO/streamcut/.venv/bin/streamcut",
+      "command": "/RUTA/ABSOLUTA/A/streamcut/.venv/bin/streamcut",
       "args": ["mcp"],
       "env": {"PATH": "/opt/homebrew/opt/ffmpeg-full/bin:/opt/homebrew/bin:/usr/bin:/bin"}
     }
@@ -31,76 +34,80 @@ the venv. GUI apps (Claude Desktop) do **not** read `~/.zshrc`: put the ffmpeg w
 }
 ```
 
-Restart Claude Desktop after editing it.
+Reinicia Claude Desktop después de editarlo.
 
-**Claude Code** (from the repo folder):
+**Claude Code** (desde la carpeta del repo):
 
 ```bash
 claude mcp add streamcut --env PATH="/opt/homebrew/opt/ffmpeg-full/bin:/opt/homebrew/bin:/usr/bin:/bin" \
   -- "$PWD/.venv/bin/streamcut" mcp
 ```
 
-## Tools
+## Herramientas
 
-| Tool | What it does |
+| Herramienta | Qué hace |
 |---|---|
-| `detect_layout(src, name, candidate?, cam?)` | Once per OBS scene: detect the facecam box and the audio tracks, save profile `name`, return a preview image to check. |
-| `creator_profile()` / `save_creator_profile(fields)` | Who is editing (language, folders, title style, channel notes, usual fixes); onboarding when it's missing. See `docs/CREATOR.md`. |
-| `open_project(out_dir, src?, layout?)` | Open or create the project of one stream. `out_dir` is the stream's output folder; working files go to `out_dir/_trabajo`. |
-| `project_status()` | VOD, transcript, clips (estimated duration, rendered or not), running jobs. |
-| `transcribe(model?, language?, force?)` | Background job: mic track → `words.json` (~10 min for 3 h). Resumes an interrupted run; skips a complete one unless `force`. |
-| `job_status(job_id?)` | State of a job: running / done / failed, result or error. |
-| `candidates(top?)` | Loudest reactions with the transcript around them. |
-| `search_transcript(query)` | Where a word or phrase is said (accent/case-insensitive). |
-| `read_transcript(start, end)` | Transcript of a range, one line per phrase (≤ 15 min). |
-| `get_frame(t)` | Still of the VOD at `t` (image). |
-| `preview_range(start, end, n?)` | n stills of a range tiled into one image. |
-| `list_clips()` / `get_clip(id)` | Clips of the project / one clip with its transcript. |
-| `add_clip(title, segs, ...)` / `update_clip(id, changes)` / `remove_clip(id)` | Edit `clips.json`. |
-| `render_clip(id)` | Background job: render `NN - Title.mp4` and verify it. |
-| `fix_words(map?, patches?, delete?, insert?)` | Correct the transcript (kept in `_trabajo/corrections.json`, re-applied to the original every time). |
-| `rename_project(new_name)` / `relink_vod(src)` | Rename the stream folder / point to a moved VOD (paths inside the project are relative). |
-| `plan_summary(spec, assets?)` | Plan the horizontal summary; returns chapters, durations and warnings. |
-| `render_summary(chapters?)` | Background job: render the summary (or some chapters) and verify it. |
-| `export_project(format)` | Editable summary: `fcpxml` (Final Cut Pro) or `xmeml` (Premiere Pro / DaVinci Resolve). |
+| `detect_layout(src, name, candidate?, cam?)` | Una vez por escena de OBS: detecta el recuadro de la cámara y las pistas de audio, guarda el perfil `name` y devuelve una vista previa para revisarla. |
+| `creator_profile()` / `save_creator_profile(fields)` | Quién edita (idioma, carpetas, estilo de títulos, notas del canal, correcciones habituales); si falta, el agente lo configura con el creador. Ver `docs/CREATOR.md`. |
+| `open_project(out_dir, src?, layout?)` | Abre o crea el proyecto de un stream. `out_dir` es la carpeta de salida del stream; los archivos de trabajo van en `out_dir/_trabajo`. |
+| `project_status()` | VOD, transcripción, clips (duración estimada, renderizado o no), trabajos en curso. |
+| `transcribe(model?, language?, force?)` | Trabajo en segundo plano: pista del micrófono → `words.json` (~10 min para 3 h). Retoma una transcripción interrumpida; no repite una completa salvo con `force`. |
+| `job_status(job_id?)` | Estado de un trabajo: corriendo / terminado / falló, con el resultado o el error. |
+| `candidates(top?)` | Las reacciones más fuertes con la transcripción alrededor. |
+| `search_transcript(query)` | Dónde se dice una palabra o frase (sin importar acentos ni mayúsculas). |
+| `read_transcript(start, end)` | Transcripción de un tramo, una línea por frase (≤ 15 min). |
+| `get_frame(t)` | Imagen del VOD en `t`. |
+| `preview_range(start, end, n?)` | n imágenes de un tramo en una sola hoja. |
+| `list_clips()` / `get_clip(id)` | Clips del proyecto / un clip con su transcripción. |
+| `add_clip(title, segs, ...)` / `update_clip(id, changes)` / `remove_clip(id)` | Editan `clips.json`. |
+| `render_clip(id)` | Trabajo en segundo plano: renderiza `NN - Título.mp4` y lo verifica. |
+| `fix_words(map?, patches?, delete?, insert?)` | Corrige la transcripción (se guarda en `_trabajo/corrections.json` y se vuelve a aplicar sobre el original cada vez). |
+| `rename_project(new_name)` / `relink_vod(src)` | Renombra la carpeta del stream / apunta a un VOD que se movió (las rutas dentro del proyecto son relativas). |
+| `plan_summary(spec, assets?)` | Planea el resumen horizontal; devuelve capítulos, duraciones y avisos. |
+| `render_summary(chapters?)` | Trabajo en segundo plano: renderiza el resumen (o algunos capítulos) y lo verifica. |
+| `export_project(format)` | Resumen editable: `fcpxml` (Final Cut Pro) o `xmeml` (Premiere Pro / DaVinci Resolve). |
 
-Times are VOD seconds or `"h:mm:ss"`. Long operations return a `job_id`; poll `job_status`.
-The server instructions carry the workflow and the editorial criteria for clips.
+Los tiempos son segundos del VOD o `"h:mm:ss"`. Las operaciones largas devuelven un `job_id`; consulta
+`job_status`. Las instrucciones del servidor incluyen el flujo de trabajo y el criterio editorial de
+los clips.
 
-## Example session
+## Ejemplo de sesión
 
-> Today's stream is `~/Videos/VODs/2026-11-23 15-00-00.mp4`. Transcribe it and propose 5 clips;
-> render the ones I approve.
+> El stream de hoy está en `~/Videos/VODs/2026-11-23 15-00-00.mp4`. Transcríbelo y propón 5 clips;
+> renderiza los que yo apruebe.
 
-The agent reads `creator_profile` (and, the first time, asks the creator for the missing fields and
-saves them), names the project folder with the creator's pattern, calls `open_project`, `transcribe`, polls `job_status`, reads `candidates` and
-`search_transcript`, checks moments with `preview_range`, writes clips with `add_clip` and renders
-them with `render_clip`.
+El agente lee `creator_profile` (y, la primera vez, pregunta al creador los campos que faltan y los
+guarda), nombra la carpeta del proyecto con el patrón del creador, llama a `open_project`,
+`transcribe`, consulta `job_status`, lee `candidates` y `search_transcript`, revisa momentos con
+`preview_range`, escribe clips con `add_clip` y los renderiza con `render_clip`.
 
-## Updating streamcut
+## Actualizar streamcut
 
-The server runs renders in threads of its own process, so **changes to the package (a fix, a
-`git pull`) only apply after the client restarts the server** — in Claude Desktop, quit and open it
-again. `project_status` says `server_outdated` when the code on disk is newer than the running
-server. Don't restart while a job runs: transcriptions resume where they stopped, renders start over.
+El servidor renderiza en hilos de su propio proceso, así que **los cambios al paquete (un arreglo, un
+`git pull`) solo aplican cuando el cliente reinicia el servidor**: en Claude Desktop, ciérralo y
+vuelve a abrirlo. `project_status` dice `server_outdated` cuando el código en disco es más nuevo que el
+servidor en marcha. No reinicies mientras corre un trabajo: las transcripciones retoman donde se
+quedaron, pero los renders empiezan de nuevo.
 
-## Watching what the agent does
+## Ver lo que hace el agente
 
-Run `streamcut ui <clips folder>` (the creator's `clips_root`) in a terminal and keep the page open next to Claude
-Desktop. It lists every stream folder with a project, and for the selected one shows the clips (with
-a player and the verification result), running jobs (transcription progress, renders), a timeline of
-the VOD with each clip's segments and the loud reactions, and the transcript of any segment you click.
-It refreshes every 2.5 s and only reads files, so it works the same with the CLI.
+Corre `streamcut ui <carpeta de clips>` (el `clips_root` del creador) en una terminal y deja la
+página abierta junto a Claude Desktop. Lista cada carpeta de stream con proyecto y, para la
+seleccionada, muestra los clips (con reproductor y el resultado de la verificación), los trabajos en
+curso (avance de la transcripción, renders), una línea de tiempo del VOD con los tramos de cada clip
+y las reacciones fuertes, y la transcripción del tramo en el que hagas clic. Se actualiza cada 2.5 s
+y solo lee archivos, así que funciona igual con la terminal.
 
-## Editorial skill
+## Skill editorial
 
-`skills/streamcut-editor/SKILL.md` teaches the agent how to edit with these tools: the workflow
-(map the stream, propose, then render), what makes a clip work on this channel, titles, and the
-safety rules (blur nudity, no chat users' names, avoid copyrighted music).
+`skills/streamcut-editor/SKILL.md` enseña al agente a editar con estas herramientas: el flujo de
+trabajo (recorrer el stream, proponer y después renderizar), qué hace que un clip funcione, los
+títulos y las reglas de seguridad (desenfocar desnudos, no mostrar nombres del chat, evitar música
+con derechos).
 
-- **Claude Code**: copy or link the folder into `~/.claude/skills/` (all projects) or
-  `<project>/.claude/skills/` (one project):
+- **Claude Code**: copia o enlaza la carpeta en `~/.claude/skills/` (todos los proyectos) o en
+  `<proyecto>/.claude/skills/` (un proyecto):
   `ln -s "$PWD/skills/streamcut-editor" ~/.claude/skills/streamcut-editor`
-- **Claude Desktop / claude.ai**: download `streamcut-editor.zip` from the latest release (or zip the
-  `streamcut-editor` folder) and upload it in Settings → Capabilities → Skills.
-- **Other agents**: add `SKILL.md` to the agent's instructions.
+- **Claude Desktop / claude.ai**: descarga `streamcut-editor.zip` de la última versión (o comprime la
+  carpeta `streamcut-editor`) y súbelo en Configuración → Capacidades → Skills.
+- **Otros agentes**: agrega `SKILL.md` a las instrucciones del agente.

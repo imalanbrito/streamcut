@@ -1,84 +1,99 @@
-# Changelog
+# Cambios
 
-All notable changes. Versions follow the milestones in [docs/ROADMAP.md](docs/ROADMAP.md).
+**Español** · [English](CHANGELOG.en.md)
+
+Todos los cambios importantes. Las versiones siguen las etapas de [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## [Sin publicar]
+
+### Cambiado
+- La documentación está primero en español (`*.md`), con versiones en inglés (`*.en.md`).
 
 ## [0.4.0] — 2026-12-04
 
-### Added
-- **v04 vertical style** (`style: "v04"` in the creator profile or per clip), alongside the classic one:
-  - two framings: **card** (the game fills the frame with the facecam on top as a rounded card) and
-    **face** (the tracked face on top, a band of game below), with a short punch-in at every change;
-  - captions one word at a time with a pop-in, and key words in an accent colour (`key_words` per
-    clip and in the profile);
-  - **chat cards** (`chat_cards`): chat messages drawn as cards, never with the user name;
-  - the creator's `handle` on a pill, black and white ranges (`bw_ranges`), the viewer counter and
-    blur in both framings;
-  - `face_ranges` to choose the face framing by hand. Without it, the framing follows who is talking.
-- Face tracking with **YuNet** (`cv2.FaceDetectorYN`): 10 fps on the facecam box, smoothed inside
-  each cut. The model downloads once to `~/.streamcut/models/`.
-- Summary: `blur_chat` blurs the scene's chat overlay (OBS profile field `chat`) and adds a marker per
-  chapter in the editable projects.
-- `streamcut --version`. Without `--layout`, CLI commands now use the creator profile's `obs_profile`.
-- Docs: [AI agent guide](docs/AGENT-GUIDE.md), `AGENTS.md`, contributing guide, CI.
+### Agregado
+- **Estilo vertical v04** (`style: "v04"` en el perfil de creador o por clip), junto al clásico:
+  - dos encuadres: **tarjeta** (el juego llena el cuadro y la cámara va encima como tarjeta
+    redondeada) y **cara** (la cara, siguiendo tu rostro, arriba y una franja de juego abajo), con un
+    pequeño acercamiento en cada cambio;
+  - subtítulos de una palabra a la vez con rebote, y palabras clave en un color de acento
+    (`key_words` por clip y en el perfil);
+  - **tarjetas de chat** (`chat_cards`): mensajes del chat dibujados como tarjetas, nunca con el
+    nombre de usuario;
+  - el `handle` del creador en una pastilla, tramos en blanco y negro (`bw_ranges`), el contador de
+    espectadores y el desenfoque en ambos encuadres;
+  - `face_ranges` para elegir a mano el encuadre de cara. Sin él, el encuadre sigue a quien habla.
+- Seguimiento de cara con **YuNet** (`cv2.FaceDetectorYN`): 10 fps sobre el recuadro de la cámara,
+  suavizado dentro de cada corte. El modelo se descarga una vez a `~/.streamcut/models/`.
+- Resumen: `blur_chat` desenfoca el chat de la escena (campo `chat` del perfil de OBS) y agrega un
+  marcador por capítulo en los proyectos editables.
+- `streamcut --version`. Sin `--layout`, los comandos usan el `obs_profile` del perfil de creador.
+- Documentación: [guía para agentes de IA](docs/AGENT-GUIDE.md), `AGENTS.md`, guía para contribuir y
+  tests automáticos en GitHub.
 
-### Fixed
-- Face tracking with **OpenCV 5** (`module 'cv2' has no attribute 'CascadeClassifier'`). Haar cascades
-  are now only a fallback for old OpenCV 4, and the `<5` pin is removed.
-- Classic render without a mic track no longer crashes: it falls back to the split layout with a warning.
+### Corregido
+- Seguimiento de cara con **OpenCV 5** (`module 'cv2' has no attribute 'CascadeClassifier'`). Las
+  cascadas Haar quedan solo como respaldo para OpenCV 4 viejo, y se quitó el límite `<5`.
+- El render clásico sin pista de micrófono ya no truena: usa la pantalla dividida y avisa.
 
 ## [0.3.1] — 2026-11-30
 
-### Added
-- **General-purpose**: a creator profile (`~/.streamcut/creator.json`, `streamcut creator`, MCP
-  `creator_profile` / `save_creator_profile`) holds everything personal, and the skill is now generic.
-  `tests/test_generic.py` fails if creator data leaks into what ships. Example profiles are in
-  `examples/creators/`.
-- Twitch viewer counter in clips about viewers (`viewer_count: true`, OBS profile box `viewer_count`).
+### Agregado
+- **Uso general**: un perfil de creador (`~/.streamcut/creator.json`, `streamcut creator`, MCP
+  `creator_profile` / `save_creator_profile`) guarda todo lo personal, y la skill ahora es genérica.
+  `tests/test_generic.py` falla si se cuelan datos de un creador en lo que se distribuye. Hay perfiles
+  de ejemplo en `examples/creators/`.
+- Contador de espectadores de Twitch en los clips que hablan de espectadores (`viewer_count: true`,
+  recuadro `viewer_count` del perfil de OBS).
 
-### Fixed
-- Joining summary chapters no longer drifts the audio (AAC priming/padding). Each chapter's audio is
-  now decoded and trimmed to its frames.
-- Pauses hidden inside a long word (Whisper stretches words over pauses) are measured on the mic
-  and cut.
+### Corregido
+- Unir los capítulos del resumen ya no desfasa el audio (relleno de AAC). Ahora el audio de cada
+  capítulo se decodifica y se recorta a sus cuadros.
+- Las pausas escondidas dentro de una palabra larga (Whisper alarga palabras sobre las pausas) se
+  miden en el micrófono y se cortan.
 
 ## [0.3.0] — 2026-11-29
 
-Fixes from the first full stream edited with the MCP server.
+Arreglos del primer stream completo editado con el servidor MCP.
 
-### Fixed
-- A/V drift in clips with many pieces: segments are quantized to whole frames and each piece is cut by
-  frame count.
-- Blurred pieces lost a frame. The final audio was one AAC frame short. `verify` now measures the
-  decoded audio.
-- Inserts failed in ffmpeg 4.4 (channel layout after `loudnorm`), and insert durations are now read
-  from the file.
-- Paths inside a project are relative, so a stream folder can be renamed (`rename_project`) and a
-  moved VOD relinked (`relink_vod`).
+### Corregido
+- Desfase de audio y video en clips con muchas piezas: los tramos se ajustan a cuadros enteros y cada
+  pieza se corta por número de cuadros.
+- Las piezas desenfocadas perdían un cuadro. Al audio final le faltaba un cuadro AAC. `verify` ahora
+  mide el audio decodificado.
+- Los inserts fallaban en ffmpeg 4.4 (canales después de `loudnorm`), y su duración ahora se lee del
+  archivo.
+- Las rutas dentro de un proyecto son relativas, así que la carpeta de un stream se puede renombrar
+  (`rename_project`) y un VOD que se movió se puede volver a enlazar (`relink_vod`).
 
-### Added
-- Transcript corrections: `streamcut fix` / MCP `fix_words`, idempotent and saved in `corrections.json`.
-- Censor and music markers in the FCPXML / xmeml projects.
-- Summary in the MCP server: `plan_summary`, `render_summary`, `export_project`.
-- `project_status` reports `server_outdated` when the code on disk is newer than the server.
+### Agregado
+- Correcciones de la transcripción: `streamcut fix` / MCP `fix_words`, idempotentes y guardadas en
+  `corrections.json`.
+- Marcadores de censura y de música en los proyectos FCPXML / xmeml.
+- El resumen en el servidor MCP: `plan_summary`, `render_summary`, `export_project`.
+- `project_status` avisa `server_outdated` cuando el código en disco es más nuevo que el servidor.
 
 ## [0.2.0] — 2026-11-23
 
-First working version: a stream can be edited end to end with the CLI.
+Primera versión funcional: un stream se puede editar de punta a punta con la terminal.
 
-### Added
-- Censoring (`blur_ranges`, summary `blur`), final file names `NN - Title.mp4`, compilations, `verify`
-  after every render, `streamcut doctor`, a macOS install guide.
-- MCP server (`streamcut mcp`) and the editorial skill.
-- Premiere Pro / DaVinci Resolve export (FCP7 XML + `.srt`) from a neutral timeline model.
-- `streamcut ui`: a read-only local page to follow each stream.
-- `music_ranges` (copyrighted music removed and the voice kept), a description file per clip, and
-  assisted OBS profiles (`streamcut profile` / `detect_layout`). Interrupted transcriptions resume.
+### Agregado
+- Censura (`blur_ranges`, `blur` en el resumen), nombres finales `NN - Título.mp4`, compilados,
+  `verify` después de cada render, `streamcut doctor` y una guía de instalación para macOS.
+- Servidor MCP (`streamcut mcp`) y la skill editorial.
+- Exportación a Premiere Pro / DaVinci Resolve (FCP7 XML + `.srt`) desde un modelo de línea de tiempo
+  neutral.
+- `streamcut ui`: una página local de solo lectura para seguir cada stream.
+- `music_ranges` (quita la música con derechos y conserva la voz), un archivo de descripción por clip
+  y perfiles de OBS asistidos (`streamcut profile` / `detect_layout`). Las transcripciones
+  interrumpidas se retoman.
 
-### Fixed
-- `tighten` merged non-chronological segments, so a 60 s clip could come out 4.5 s long.
+### Corregido
+- `tighten` unía tramos que no estaban en orden cronológico, y un clip de 60 s podía salir de 4.5 s.
 
 ## [0.1.0] — 2026-11-22
 
-Initial engine: transcription, candidate moments, vertical clips, summary plan / render, FCPXML export.
+Motor inicial: transcripción, momentos candidatos, clips verticales, plan / render del resumen y
+exportación a FCPXML.
 
 [0.4.0]: https://github.com/imalanbrito/streamcut/releases/tag/v0.4.0

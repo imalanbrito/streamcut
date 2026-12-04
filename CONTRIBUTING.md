@@ -1,8 +1,11 @@
-# Contributing
+# Cómo contribuir
 
-Thanks for helping. streamcut is used on real streams, so the bar is "the clip still comes out in sync".
+**Español** · [English](CONTRIBUTING.en.md)
 
-## Setup
+Gracias por ayudar. streamcut se usa en streams reales, así que la regla es: "el clip sigue saliendo
+sincronizado".
+
+## Preparar el entorno
 
 ```bash
 git clone https://github.com/imalanbrito/streamcut.git && cd streamcut
@@ -12,33 +15,36 @@ pytest -q
 streamcut doctor
 ```
 
-Tests need no media: they use JSON fixtures and a few seconds of synthetic video generated with
-ffmpeg (`lavfi`). Tests that need ffmpeg, OpenCV or the face model skip themselves without them.
+Los tests no necesitan media: usan fixtures JSON y unos segundos de video sintético generado con
+ffmpeg (`lavfi`). Los tests que necesitan ffmpeg, OpenCV o el modelo de caras se saltan solos si no
+están.
 
-## Before opening a pull request
+## Antes de abrir un pull request
 
-- `pytest -q` passes.
-- New behaviour has a test, especially anything that touches time math (`timeline.py`), cutting or
-  audio. A/V sync bugs show up as one frame off after twenty cuts. Assert frame and sample counts,
-  not "looks right".
-- Nothing creator-specific in code, skill or docs (`tests/test_generic.py`): personal settings go in
-  the creator profile, scene geometry in the OBS profile.
-- If you change an MCP tool or a clip field, update `docs/MCP.md`, `docs/ARCHITECTURE.md` and
-  `skills/streamcut-editor/SKILL.md`.
-- No media, VODs, transcripts or models in the repository.
-- Code, comments and commit messages in English; user-facing strings can be localized.
+- `pytest -q` pasa.
+- Lo nuevo tiene un test, sobre todo lo que toca la matemática de tiempos (`timeline.py`), los cortes
+  o el audio. Los errores de sincronía aparecen como un cuadro de diferencia después de veinte cortes:
+  comprueba números de cuadros y de muestras, no "se ve bien".
+- Nada específico de un creador en el código, la skill o la documentación (`tests/test_generic.py`):
+  la configuración personal va en el perfil de creador y la geometría de la escena en el perfil de OBS.
+- Si cambias una herramienta MCP o un campo de los clips, actualiza `docs/MCP.md` y `docs/MCP.en.md`,
+  `docs/ARCHITECTURE.md` y `skills/streamcut-editor/SKILL.md`.
+- Nada de media, VODs, transcripciones ni modelos en el repositorio.
+- Código, comentarios y mensajes de commit en inglés; los textos que ve el usuario pueden traducirse.
+  La documentación para usuarios va en español (`.md`) y en inglés (`.en.md`).
 
-[AGENTS.md](AGENTS.md) has a map of the code and the rules behind it. The background for each rule is
-the "hard-won rules" section of [CLAUDE.md](CLAUDE.md).
+[AGENTS.md](AGENTS.md) tiene un mapa del código y las reglas detrás de él. El porqué de cada regla está
+en la sección de reglas aprendidas a golpes de [CLAUDE.md](CLAUDE.md).
 
-## Reporting a bug
+## Reportar un error
 
-Open an issue with the output of `streamcut doctor`, your OS, the command or agent request, and the
-error. If it is about a rendered clip, include the `streamcut verify` output. Please don't attach
-stream recordings or anything with other people's personal data.
+Abre un issue con la salida de `streamcut doctor`, tu sistema operativo, el comando o lo que le
+pediste al agente, y el error. Si es sobre un clip renderizado, incluye la salida de
+`streamcut verify`. Por favor no adjuntes grabaciones de streams ni nada con datos personales de otras
+personas.
 
 ## Ideas
 
-[docs/ROADMAP.md](docs/ROADMAP.md) lists what's planned: Premiere / Resolve import tests, faster v04
-rendering, content modes beyond streams (vlogs, podcasts, tutorials). Open an issue before starting
-something big.
+[docs/ROADMAP.md](docs/ROADMAP.md) lista lo planeado: probar la importación en Premiere / Resolve, un
+render v04 más rápido, tipos de contenido además de streams (vlogs, podcasts, tutoriales). Abre un
+issue antes de empezar algo grande.
