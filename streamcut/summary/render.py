@@ -13,6 +13,7 @@ import glob
 import json
 import os
 import shutil
+import sys
 
 from ..audio import exact_length, loudnorm, piece_audio
 from ..timeline import FPS, n_frames
@@ -29,12 +30,26 @@ def _sfx_path(assets: str, name: str) -> str:
     return hits[0]
 
 
+def chat_blur_filter(layout: Layout, strength: str, width: int = 1920) -> str:
+    """Filter chain that blurs the scene's chat overlay (layout.chat, canvas box) in a `width`-wide frame
+    for the whole piece: chat users' names stay readable in a 1080p summary otherwise."""
+    if not layout.chat:
+        return ""
+    k = width / CANVAS_W
+    w, h, x, y = (int(round(v * k)) for v in layout.chat)
+    w, h = w // 2 * 2, h // 2 * 2
+    return (f"split[chm][chb];[chb]crop={w}:{h}:{x}:{y},boxblur={strength}[chc];[chm][chc]overlay={x}:{y}")
+
+
 def cut(plan: dict, src: str, work: str, cid: str, layout: Layout, assets: str = ".") -> None:
     c = next(x for x in plan["chapters"] if x["id"] == cid)
     d = os.path.join(work, f"ch{cid}")
     os.makedirs(d, exist_ok=True)
     LEAD = plan["LEAD"]
     blur = plan.get("blur", [])
+    chat_blur = chat_blur_filter(layout, layout.blur_summary) if plan.get("blur_chat") else ""
+    if plan.get("blur_chat") and not chat_blur:
+        print("warning: blur_chat asked but this OBS profile has no `chat` box; not blurred", file=sys.stderr)
     music = plan.get("music", [])
 
     def audio_args(a, b, plain_af, first=True, last=True):
@@ -67,7 +82,7 @@ def cut(plan: dict, src: str, work: str, cid: str, layout: Layout, assets: str =
                 pd = f"{nf / FPS:.6f}"
                 censor = blur_filter(piece_windows(a, b, blur), b - a, keep_box, layout.blur_summary)
                 vf = (f"setpts=PTS-STARTPTS,scale=1920:1080:flags=lanczos,fps={FPS},trim=end_frame={nf}"
-                      + ("," + censor if censor else ""))
+                      + ("," + censor if censor else "") + ("," + chat_blur if chat_blur else ""))
                 af = (f"aformat=sample_fmts=s16:sample_rates=48000:channel_layouts=stereo,"
                       f"afade=t=in:d=0.02,afade=t=out:st={max(nf / FPS - 0.03, 0):.3f}:d=0.03")
                 ffmpeg("-ss", f"{a:.6f}", "-t", pd, "-i", src, "-map", "0:v:0",

@@ -161,13 +161,23 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out: str, layou
 
     clip = {"id", "title", "segs": [[a, b], ...], "keep": [idx], "sub_from": t, "mode": "cam"|None,
             "layout": [[t0, t1, "S"|"Z"|"G"], ...], "blur_ranges": [[a, b], ...], "kind": "compilado"|None,
-            "music_ranges": [[a, b], ...], "viewer_count": bool}   (music_ranges: copyrighted music ->
-            mic + game turned down; viewer_count: show the scene's Twitch viewer counter, top right)
+            "music_ranges": [[a, b], ...], "viewer_count": bool, "style": "classic"|"v04",
+            "chat_cards": [[text, a, b], ...], "bw_ranges": [[a, b], ...], "key_words": [...]}
+    (music_ranges: copyrighted music -> mic + game turned down; viewer_count: the scene's viewer counter;
+    style v04 and its fields: see style_v04.py; the style defaults to the creator profile's)
     """
     words = refine_long_words(words, mic_wav, ranges=clip["segs"])     # pauses hidden inside long words
     segs = quantize(tighten(clip["segs"], words, clip.get("keep", []), clip.get("sub_from", 0)))
     dur = n_frames(sum(b - a for a, b in segs)) / FPS
     cam_mode = clip.get("mode") == "cam"
+    from . import creator
+    prof = creator.load()
+    style = clip.get("style") or prof.get("style") or "classic"
+    if style not in ("classic", "v04"):
+        raise ValueError(f"clip {clip.get('id')}: unknown style {style!r} (classic, v04)")
+    if style == "v04" and cam_mode:
+        print(f"warning: clip {clip.get('id')}: style v04 is not used in camera mode", file=sys.stderr)
+        style = "classic"
     blur = clip.get("blur_ranges") or []
     music = clip.get("music_ranges") or []
     if clip.get("viewer_count") and cam_mode:
@@ -194,7 +204,11 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out: str, layou
         ass = os.path.join(tmp, "subs.ass")
         open(ass, "w").write(vertical_ass(wout, layout.font, 1764 if cam_mode else CAM_H))
 
-        blocks = clip.get("layout") or auto_layout(wav_levels(mic_wav, segs), 0.25, dur)
+        has_mic = bool(mic_wav) and os.path.exists(mic_wav)
+        if not clip.get("layout") and not has_mic and style == "classic":
+            print(f"warning: clip {clip.get('id')}: no mic track to choose the framing; using split", file=sys.stderr)
+        blocks = clip.get("layout") or (auto_layout(wav_levels(mic_wav, segs), 0.25, dur) if has_mic
+                                         else [[0, dur, "S"]])
         if blur:
             blocks = force_split(blocks, output_ranges(segs, blur))
         keep_box = pad_box(layout.cam, layout.blur_pad, CANVAS_W, CANVAS_H)
@@ -227,6 +241,13 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out: str, layou
                    "-c:a", "pcm_s16le", "-t", d, f)
             lst.append(f"file '{f}'")
         open(os.path.join(tmp, "list.txt"), "w").write("\n".join(lst) + "\n")
+
+        if style == "v04":                # card/face framing, word captions: composed frame by frame
+            from . import style_v04
+            mic_blocks = (None if clip.get("layout") or not (mic_wav and os.path.exists(mic_wav))
+                          else auto_layout(wav_levels(mic_wav, segs), 0.25, dur))
+            return style_v04.render(os.path.join(tmp, "list.txt"), segs, wout, clip, layout, prof, mic_blocks,
+                                    out, tmp)
 
         # stage 2: layout, subtitles, loudness
         # every piece has whole frames: number them instead of trusting the source's timestamps (a VOD's

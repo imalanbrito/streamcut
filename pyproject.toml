@@ -12,7 +12,7 @@ license = { text = "MIT" }
 dependencies = ["numpy>=1.24", "faster-whisper>=1.0"]
 
 [project.optional-dependencies]
-faces = ["opencv-python-headless>=4.8,<5"]
+faces = ["opencv-python-headless>=4.8", "Pillow>=10"]
 mcp = ["mcp>=2.3,<3"]
 dev = ["pytest"]
 

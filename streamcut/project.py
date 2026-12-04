@@ -111,7 +111,8 @@ def validate_segs(segs, vod_dur: float | None = None) -> list:
 
 
 CLIP_FIELDS = {"title", "segs", "keep", "sub_from", "mode", "layout", "blur_ranges", "music_ranges", "kind", "n",
-               "cam_x", "description", "viewer_count"}
+               "cam_x", "description", "viewer_count", "style", "chat_cards", "bw_ranges", "key_words",
+               "face_ranges"}
 
 
 def next_id(clips: list, kind: str | None) -> str:

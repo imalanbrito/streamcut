@@ -36,6 +36,11 @@ DEFAULTS: dict = {
     "hashtags": [],
     "editorial_notes": "",          # what worked or not on this channel (metrics, audience habits)
     "corrections_map": {},          # words the transcriber keeps getting wrong -> right (applied on transcribe)
+    "style": "classic",             # vertical clip style: "classic" (split/zoom/game) or "v04" (card/face, word captions)
+    "handle": "",                   # style v04: channel name shown on a pill all through the clip ("" = none)
+    "handle_color": [145, 70, 255], # style v04: pill colour (RGB)
+    "accent_color": [255, 214, 0],  # style v04: key words, chat card border
+    "key_words": [],                # style v04: words always shown in the accent colour
 }
 
 REQUIRED = ("language", "clips_root", "folder_pattern", "obs_profile")
@@ -120,11 +125,13 @@ LABELS = {
     "en": {"chapter": "Chapter {n}", "censor": "CENSOR: blur the game (keep the facecam sharp)",
            "music": "REMOVE MUSIC: turn the game audio down (keep the voice)",
            "cam": "CAMERA BIG (reaction)", "zoom": "ZOOM", "transition": "TRANSITION + whoosh",
+           "chat": "BLUR CHAT: chat users' names are on screen (whole chapter)",
            "summary_job": "Summary", "chapters": "chapters", "transcription": "Transcription",
            "render": "Render"},
     "es": {"chapter": "Capítulo {n}", "censor": "CENSURAR: desenfocar el juego (la cámara queda nítida)",
            "music": "QUITAR MÚSICA: bajar el audio del juego (dejar la voz)",
            "cam": "CÁMARA EN GRANDE (reacción)", "zoom": "ZOOM", "transition": "TRANSICIÓN + whoosh",
+           "chat": "DIFUMINAR CHAT: se ven nombres del chat (todo el capítulo)",
            "summary_job": "Resumen", "chapters": "capítulos", "transcription": "Transcripción",
            "render": "Render"},
 }

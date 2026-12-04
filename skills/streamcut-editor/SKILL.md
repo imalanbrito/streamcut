@@ -129,6 +129,24 @@ exists, open it instead of creating another.
   is said. Never in any other clip. It needs an OBS profile with a `viewer_count` box; without one it is
   ignored.
 
+## Style v04 (when the creator's `style` is "v04", or a clip sets `style: "v04"`)
+
+Two framings instead of split/zoom/game: **card** (the game fills the frame, the facecam on top as a rounded
+card) and **face** (the face, tracked, fills the top 60 %, a band of game below). Captions show one word at a
+time. Extra clip fields:
+
+- `face_ranges`: VOD ranges in face framing (card everywhere else). Put the face where the reaction or the
+  talking is the point; leave the card when what happens in the game is the joke. Without it the framing
+  follows who is talking, with `keep` pieces and chat cards on the card.
+- `chat_cards`: `[["message", start, end], ...]` VOD time — **suggest them whenever the streamer reads the
+  chat aloud and the message is part of the joke**. Write the message as the viewer wrote it (fix typos only if
+  they hurt reading), **never the user name**. One card per message, from just before it is read to just after
+  the reaction.
+- `bw_ranges`: black and white for a sad or humiliating punchline (a second or two, not more).
+- `key_words`: words of this clip in the accent colour (the punchline, the running joke); the creator's
+  `key_words` are always added.
+- The creator's `handle` shows on a pill all through the clip; `viewer_count` works the same as in classic.
+
 ## Titles
 
 Titles are the file name (`NN - Title.mp4`); **nothing is burned into the video**. In the creator's

@@ -236,6 +236,8 @@ def build(plan: dict, spec: dict, words: list, sfx_resolver=None, fps: int = FPS
             tl.markers.append(Marker(off, dur, label, "todo", nxt()))
     for at, title in chapter_marks:
         tl.markers.append(Marker(at, 1, title, "chapter", nxt()))
+        if plan.get("blur_chat"):           # the rendered summary blurs the chat box everywhere
+            tl.markers.append(Marker(at, 1, L["chat"], "todo", nxt()))
 
     # the rendered summary plays a whoosh 0.15 s before every transition: same here
     whoosh = spec.get("whoosh", "whoosh")

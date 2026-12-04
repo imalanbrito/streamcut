@@ -17,6 +17,10 @@ lives in `~/.streamcut/creator.json` (or the file named by `$STREAMCUT_CREATOR`)
 | `description_style`, `hashtags` | Text posted with each clip | — |
 | `editorial_notes` | What worked or flopped on this channel; the agent follows it over general advice | — |
 | `corrections_map` | Words the transcriber keeps getting wrong → right; applied after every transcription | `{}` |
+| `style` | Vertical clip style: `classic` or `v04` (card / face, one word at a time) | `classic` |
+| `handle` | Channel name on a pill all through v04 clips (`""` = none) | `""` |
+| `handle_color`, `accent_color` | v04 colours (RGB): the pill; key words and chat cards | purple / yellow |
+| `key_words` | Words always shown in the accent colour in v04 captions | `[]` |
 
 ```bash
 streamcut creator                                  # show it (and what is still missing)

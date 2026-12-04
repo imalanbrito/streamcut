@@ -18,7 +18,7 @@ Motor open-source que convierte VODs largos de stream (OBS) en:
 donde el usuario da instrucciones y un agente edita → **skill** con el criterio editorial.
 Hoy el modo es *streamer*; después vendrán vlog, podcast y tutorial (ver `docs/ROADMAP.md` §6).
 
-## Estado actual (léelo) — actualizado 2026-11-29
+## Estado actual (léelo) — actualizado 2026-12-04 (v0.4 hecha, ver abajo)
 
 - `streamcut/` es la **v0.2** (en `main`): clips y compilados corren de punta a punta con el CLI sobre
   el VOD del día 6 y coinciden con lo entregado con legacy (duraciones ±0.02 s, cortes, subtítulos,
@@ -54,6 +54,72 @@ transcripción, perfil de OBS) vive en **su perfil de creador** `~/.streamcut/cr
 configuración va al perfil de creador (o al perfil de OBS) y el texto genérico va en la skill. Ejemplos de otros
 creadores: `examples/creators/`; `tests/test_creator.py` prueba de punta a punta un segundo creador (inglés,
 otra escena de OBS, otras carpetas). Este CLAUDE.md sí puede tener datos del autor (es su guía de desarrollo).
+
+## v0.4 — estilo nuevo de los clips verticales (2026-12-04)
+
+El autor vio un clip de otra streamer y pidió adoptar su forma de editar. Se hizo un prototipo a mano y lo
+aprobó ("me gusta demasiado"); desde el día 11 todos sus clips salen así. Prototipo de referencia (fuera
+del repo): `~/Desktop/Streams/_herramientas/prototipos/estilo_v04/` (`estilo.py`, configs por clip y
+`LEEME.md`). Resultado: `Clips/2026-12-03 GTA VI dia 11 (20 espectadores en Twitch)/` (las versiones
+anteriores están en `_trabajo/anteriores/` para comparar).
+
+Implementar como un **estilo** del render vertical (`style: "v04"` en el perfil de creador o por clip), sin
+romper el estilo actual. Todo lo personal (usuario de Twitch, colores, palabras clave) va al perfil de creador.
+
+1. **Dos encuadres en vez de S/Z/G fijos**
+   - `S` "tarjeta": el juego llena el lienzo 1080x1920 (recorte `game_full`), oscurecido con un degradado en la
+     parte de arriba; la cámara va encima como tarjeta redondeada de 1000x640 en (40, 70), radio 44, con sombra.
+   - `Z` "cara": la cara ocupa 1080x1180 arriba (recorte que sigue la cara, ver 2) y una franja de juego de
+     1080x740 abajo, separada con una línea blanca de 4 px.
+   - En cada cambio de encuadre, un "punch-in" de 0.15 s (escala 1.06 → 1.0 en 9 cuadros).
+   - Reglas por defecto (afinar con datos): `Z` cuando habla y el juego no importa; `S` en segmentos `keep`,
+     con tarjetas de chat, o cuando la acción del juego es el chiste. Que se pueda forzar con `layout` como hoy.
+2. **Seguimiento de cara (el "punto fijo")**
+   - OpenCV 5 ya no trae `CascadeClassifier`: `faces.py` falla. Usar `cv2.FaceDetectorYN` con YuNet
+     (`face_detection_yunet_2023mar.onnx`, opencv_zoo). Descargarlo a `~/.streamcut/models/` (no al repo).
+   - Detectar a 10 fps sobre la caja de la cámara (escalada x2), interpolar a 60 fps y suavizar con una gaussiana
+     de σ ≈ 0.23 s **dentro de cada pieza** (no entre cortes). Ventana `Z`: alto 205 px del VOD, ancho para 1080x1180,
+     centrada en x de la cara y con la cara al 42 % del alto. Afilar después de escalar (unsharp 1.6/-0.6).
+   - Limitación: la cámara del autor mide ~280x210 px en el VOD (escena de OBS) y en `Z` se amplía ~5x.
+     Documentar que se ve mejor si la cámara es más grande en la escena o si se graba aparte.
+3. **Subtítulos palabra por palabra**
+   - Una sola palabra a la vez (de su inicio al inicio de la siguiente, máx. 0.9 s), Poppins Bold 104, blanca,
+     contorno negro 11 px y sombra; sin signos de puntuación.
+   - Animación de entrada en 7 cuadros: escala 0.55, 0.8, 1.04, 1.12, 1.08, 1.02, 1.0.
+   - Palabras clave en amarillo (255, 214, 0): lista por clip (`key_words`) + las del perfil.
+   - Posición: y = 1000 en `Z` (sobre el pecho), y = 600 en `S` (parte baja de la tarjeta).
+4. **Tarjetas de chat** (`chat_cards: [[texto, t0, t1], ...]` en tiempo del VOD)
+   - Dibujadas, no recortadas del stream: tarjeta blanca con borde amarillo de 6 px, radio 36, sombra, etiqueta
+     "CHAT" amarilla arriba a la izquierda, texto Poppins Bold 50 con salto de línea a 760 px. Sin nombre de usuario.
+   - Entra con el mismo rebote que los subtítulos, flota ±6 px (periodo 1.8 s) y sale encogiéndose en 0.12 s.
+   - Posición: centrada en la unión cámara/juego (y = 700 en `S`, 1110 en `Z`).
+   - La skill debe sugerirlas cuando el streamer lee el chat y el mensaje es parte del chiste.
+5. **Usuario de Twitch fijo** (`handle` del perfil): pastilla morada (145, 70, 255) con borde blanco, glifo de
+   globo y el usuario en Poppins Bold 44, centrada en y = 1560 todo el clip.
+6. **Blanco y negro por tramos** (`bw_ranges` en tiempo del VOD) para remates tristes o "humillantes".
+7. **Contador de espectadores** (`viewer_count`): arriba a la derecha sobre fondo negro al 55 % con esquinas
+   redondeadas; en `S` bajarlo a y = 95 para que no tape la orilla de la tarjeta.
+8. **Desenfoque**: `blur_ranges` desenfoca el juego en ambos encuadres (fondo en `S`, franja en `Z`); la cara nunca.
+
+**Hecho (2026-12-04), notas:** `streamcut/style_v04.py` (estilo `v04` por perfil de creador o por clip; reutiliza
+la etapa 1 de `render_clip`, así cortes, desenfoque y audio son los del render clásico). Campos de clip `face_ranges`
+(los tramos `z` del prototipo, tiempo del VOD), `chat_cards`, `bw_ranges`, `key_words`; perfil de creador `style`,
+`handle`, `handle_color`, `accent_color`, `key_words` (el del autor ya trae `v04` + su usuario); perfil de OBS
+`game_strip` y `chat` (`escena-2026-11-29` y `examples/layout.2026-11-29.json`: `[693, 651, 0, 0]`). **OpenCV:**
+`faces.py` usaba `cv2.CascadeClassifier`, que OpenCV 5 quitó (error "module 'cv2' has no attribute
+'CascadeClassifier'"), y `pyproject` fijaba `<5`; ahora YuNet (`cv2.FaceDetectorYN`, modelo en `~/.streamcut/models/`,
+se descarga la primera vez) con Haar solo de respaldo en OpenCV 4 viejo; `streamcut doctor` lo revisa. Resumen:
+`blur_chat` + caja `chat`. Clip 02 del día 11 re-renderizado con los tramos del prototipo: igual al aprobado,
+62.567 s video = audio, `verify` OK (~2 min 40 s por clip de 1 min en la Mac).
+
+Notas técnicas del prototipo:
+- Componer cuadro por cuadro en Python es simple y fue rápido (~45 fps en la VM con 3 núcleos), pero conviene
+  pasarlo a filtros de ffmpeg o a un compositor por bloques si se quiere velocidad.
+- El corte debe salir de `refine_long_words` + `tighten` + `quantize` **igual que en `render_clip`**; si no, el
+  audio no encaja (pasó con el clip 02 al principio).
+- El resumen horizontal: los nombres del chat de la escena se ven en 1080p. En el día 11 se difuminó a mano la
+  esquina del chat (520x488 arriba a la izquierda). Agregar una caja `chat` al perfil de OBS y una opción
+  `blur_chat` al resumen (y marcarla en el FCPXML).
 
 ## v0.3.1 — bugs del día 8 (2026-11-28), primer stream completo con la v0.3 por MCP
 
@@ -189,7 +255,7 @@ humano o de Claude escribiendo el clips JSON), MCP, GUI.
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
-pip install -e ".[faces,dev,mcp]"      # faces = opencv-python-headless<5 (CascadeClassifier); mcp = servidor MCP
+pip install -e ".[faces,dev,mcp]"      # faces = OpenCV (YuNet, cualquier versión ≥4.8) + Pillow; mcp = servidor MCP
 pytest -q                              # tests (rápidos, sin media)
 streamcut doctor                       # revisa ffmpeg (libass, libx264) y la fuente
 streamcut --help                       # CLI: transcribe | candidates | fix | faces | clips | verify | concat | profile | doctor | mcp | ui | summary plan/render/export

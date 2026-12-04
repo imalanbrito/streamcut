@@ -55,6 +55,13 @@ and are rewritten), so a stream folder can be renamed (`rename_project`) and a m
   rebuilt from the OBS mic track + the game track at `music_duck_db` (-30 dB) instead of the mix, so
   the voice stays and the music is gone; verification accepts pauses there. Summary spec: `music`.
 * `description`: text to post with the clip; written next to it as `NN - Title.txt`.
+* `style`: `"classic"` (split / punch-in / game) or `"v04"` (card over the game / tracked face, one word at a
+  time, see `streamcut/style_v04.py`); default: the creator profile's `style`. v04-only fields:
+  `face_ranges` (VOD ranges in face framing), `chat_cards` (`[["message", a, b], ...]`, drawn, no user names),
+  `bw_ranges` (black and white), `key_words` (accent colour). Faces are tracked with YuNet (OpenCV
+  `FaceDetectorYN`, model in `~/.streamcut/models/`) at 10 fps and smoothed inside each cut. The face framing
+  enlarges the facecam box ~5x when it is ~280x210 px of a 1080p stream: a bigger camera in the OBS scene (or
+  a separate camera recording) looks much sharper.
 * `viewer_count: true`: overlay the scene's Twitch viewer counter (profile field `viewer_count`, a box on the
   2560x1440 canvas) top right, x`viewer_count_scale` (1.75) of its 1080p size on a black@0.55 frame. It is
   cropped from the same cut pieces, so the number changes in sync, and it is blurred with the game.
@@ -81,6 +88,8 @@ and are rewritten), so a stream folder can be renamed (`rename_project`) and a m
   J-cut (the next scene's audio starts `lead` seconds early).
 * Zoom `rect` is in 1920×1080 output pixels.
 * `blur` (or `BLUR`): `[[a, b], ...]` in VOD time; the game is blurred, the facecam stays sharp.
+* `blur_chat: true`: blur the scene's chat overlay (OBS profile field `chat`) in the whole summary, where
+  viewers' names would otherwise be readable; the editable projects get a marker per chapter.
 
 ### plan.json (EDL)
 Per chapter: `items` (pieces in order, transition type, J-cut flag, output start), `dur`, `fx`

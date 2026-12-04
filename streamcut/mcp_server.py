@@ -289,7 +289,9 @@ def get_clip(clip_id: str) -> dict:
 @tool
 def add_clip(title: str, segs: list, keep: list[int] | None = None, sub_from: float | None = None,
              kind: str | None = None, blur_ranges: list | None = None, music_ranges: list | None = None,
-             mode: str | None = None, description: str | None = None, viewer_count: bool | None = None) -> dict:
+             mode: str | None = None, description: str | None = None, viewer_count: bool | None = None,
+             style: str | None = None, face_ranges: list | None = None, chat_cards: list | None = None,
+             bw_ranges: list | None = None, key_words: list[str] | None = None) -> dict:
     """Add a clip. `segs`: [[start, end], ...] in VOD time, played in this order. `keep`: indices of
     segments not to trim (silent gameplay). `sub_from`: hide subtitles before this VOD time.
     `kind`: "compilado" for a compilation. `blur_ranges`: [[start, end], ...] VOD time to blur the game
@@ -299,13 +301,21 @@ def add_clip(title: str, segs: list, keep: list[int] | None = None, sub_from: fl
     clip (hook + a question to comment + hashtags), saved next to the video as "NN - Title.txt".
     `viewer_count`: true ONLY when the clip is about how many viewers the stream has ("tenemos 4 en
     Twitch", a record): shows the scene's Twitch viewer counter top right (needs it in the OBS profile).
+    Style "v04" (default: the creator's `style`): `face_ranges` [[start, end], ...] VOD time shown as the
+    face framing (card over the game elsewhere; without it the framing follows who is talking);
+    `chat_cards` [["message", start, end], ...] VOD time, drawn chat messages (no user names) when the
+    streamer reads the chat and it is part of the joke; `bw_ranges` black and white stretches (sad or
+    humiliating punchlines); `key_words` shown in the accent colour.
     Returns the clip with its id."""
     p = _project()
     cfg = p.clips()
     opts = {"keep": keep, "sub_from": P.to_seconds(sub_from) if sub_from is not None else None, "kind": kind,
             "blur_ranges": _seg_list(blur_ranges) if blur_ranges else None,
             "music_ranges": _seg_list(music_ranges) if music_ranges else None, "mode": mode,
-            "description": description, "viewer_count": viewer_count}
+            "description": description, "viewer_count": viewer_count, "style": style,
+            "face_ranges": _seg_list(face_ranges) if face_ranges else None,
+            "chat_cards": [[str(t), P.to_seconds(a), P.to_seconds(b)] for t, a, b in chat_cards] if chat_cards else None,
+            "bw_ranges": _seg_list(bw_ranges) if bw_ranges else None, "key_words": key_words}
     clip = P.add_clip(cfg, title, _seg_list(segs), p.vod_duration(), **opts)
     p.save_clips(cfg)
     return clip
@@ -320,7 +330,9 @@ def update_clip(clip_id: str, changes: dict) -> dict:
     cfg = p.clips()
     if "segs" in changes and changes["segs"]:
         changes["segs"] = _seg_list(changes["segs"])
-    for k in ("blur_ranges", "music_ranges"):
+    if changes.get("chat_cards"):
+        changes["chat_cards"] = [[str(t), P.to_seconds(a), P.to_seconds(b)] for t, a, b in changes["chat_cards"]]
+    for k in ("blur_ranges", "music_ranges", "face_ranges", "bw_ranges"):
         if changes.get(k):
             changes[k] = _seg_list(changes[k])
     clip = P.update_clip(cfg, clip_id, p.vod_duration(), **changes)

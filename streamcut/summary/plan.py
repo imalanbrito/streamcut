@@ -61,7 +61,8 @@ def build(spec: dict, words: list, font: str = "Poppins", insert_durs: dict | No
             inserts[name]["dur"] = d
     blur = [[float(a), float(b)] for a, b in spec.get("blur", spec.get("BLUR", []))]   # VOD time
     music = [[float(a), float(b)] for a, b in spec.get("music", [])]                   # VOD time
-    plan = {"T": T, "LEAD": LEAD, "inserts": inserts, "blur": blur, "music": music, "chapters": []}
+    plan = {"T": T, "LEAD": LEAD, "inserts": inserts, "blur": blur, "music": music,
+            "blur_chat": bool(spec.get("blur_chat")), "chapters": []}
     k_xf = 0
     n_ch = len(spec["chapters"])
     for ci, chap in enumerate(spec["chapters"]):

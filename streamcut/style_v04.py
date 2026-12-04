@@ -1,0 +1,464 @@
+"""Vertical clip style "v04": a face-tracked card over the game, word-by-word captions, chat cards.
+
+Two framings instead of the classic split/zoom/game:
+  S "card": the game fills the 1080x1920 frame (game_full crop), darkened at the top; the facecam sits on
+    it as a rounded 1000x640 card at (40, 70) with a shadow.
+  Z "face": the face fills 1080x1180 at the top (a window that follows the face) over a 1080x740 band of
+    game (game_strip), split by a 4 px white line.
+A 0.15 s punch-in (scale 1.06 -> 1.0 over 9 frames) marks every change of framing. Captions show one word
+at a time with a pop-in; key words in the accent colour. Optional: chat cards (drawn, not cropped from the
+stream), the creator's channel name on a pill, black and white stretches, the scene's viewer counter.
+
+The cut is the one `vertical.render_clip` makes (refine_long_words + tighten + quantize, stage-1 pieces with
+blur already applied to the game), so frames and audio are exactly those of the classic render. This module
+only composes the frames (OpenCV + Pillow, frame by frame) and puts the same audio chain under them.
+"""
+from __future__ import annotations
+
+import math
+import os
+import subprocess
+import sys
+
+import numpy as np
+
+from .audio import exact_length, loudnorm
+from .censor import output_ranges
+from .config import CANVAS_W, Layout
+from .media import ffmpeg
+from .timeline import FPS, n_frames
+
+WO, HO = 1080, 1920                  # output
+SRC_W, SRC_H = 1920, 1080            # frames are read at this size
+K = SRC_W / CANVAS_W                 # canvas (2560x1440) -> frame coordinates
+
+CARD = (1000, 640, 40, 70, 44)       # w, h, x, y, radius
+FACE_H, STRIP_H = 1180, 740
+CAPTION_Y = {"S": 600, "Z": 1000}    # caption centre
+CARD_Y = {"S": 700, "Z": 1110}       # chat card top
+COUNTER_Y = {"S": 95, "Z": 30}
+COUNTER_SCALE = 1.6
+PILL_Y = 1560
+POP = [0.55, 0.8, 1.04, 1.12, 1.08, 1.02, 1.0]   # pop-in scale per frame (captions, chat cards)
+PUNCH_FRAMES, PUNCH = 9, 0.06
+MAX_WORD, LAST_WORD = 0.9, 0.6
+CAPTION_SIZE, CARD_SIZE, PILL_SIZE = 104, 50, 44
+_PUNCT = ",.;:¡!¿?…\"'«»()"
+
+
+# ------------------------------------------------------------------------------- pure helpers
+
+def piece_bounds(segs) -> list:
+    """[(f0, f1), ...] output frame range of each cut."""
+    out, f = [], 0
+    for a, b in segs:
+        n = n_frames(b - a)
+        out.append((f, f + n))
+        f += n
+    return out
+
+
+def spans_out(segs, ranges) -> list:
+    """VOD-time ranges -> output-time spans."""
+    return output_ranges(segs, ranges)
+
+
+def card_spans(segs, cards) -> list:
+    """chat_cards [[text, t0, t1], ...] (VOD time) -> [(text, start, end)] in output time; a card whose
+    range falls in a removed pause is dropped."""
+    out = []
+    for text, t0, t1 in cards:
+        sp = output_ranges(segs, [[t0, t1]])
+        if sp:
+            out.append((str(text), sp[0][0], sp[-1][1]))
+    return out
+
+
+def frame_modes(n: int, bounds: list, keep: list, blocks: list | None, cards: list, forced: list | None) -> list:
+    """'S' (card) or 'Z' (face) for every output frame.
+    `forced` (the clip's `layout`, output time, S/Z; G counts as S) wins. Otherwise `blocks` (auto layout
+    from the mic: speech -> Z, quiet -> S), with `keep` pieces (silent gameplay) and chat cards on S."""
+    modes = ["Z"] * n
+    if forced:
+        modes = ["S"] * n
+        for t0, t1, lay in forced:
+            for f in range(max(0, int(round(t0 * FPS))), min(n, int(round(t1 * FPS)))):
+                modes[f] = "Z" if lay == "Z" else "S"
+        return modes
+    for t0, t1, lay in blocks or []:
+        for f in range(max(0, int(round(t0 * FPS))), min(n, int(round(t1 * FPS)))):
+            modes[f] = "S" if lay == "G" else "Z"
+    for i in keep or []:
+        if 0 <= i < len(bounds):
+            for f in range(*bounds[i]):
+                modes[f] = "S"
+    for _text, s, e in cards:
+        for f in range(max(0, int(round(s * FPS))), min(n, int(round(e * FPS)))):
+            modes[f] = "S"
+    return modes
+
+
+def punch_scale(modes: list, f: int) -> float:
+    """1.06 on the first frame of a new framing, easing to 1.0 over 9 frames; 1.0 otherwise."""
+    for d in range(PUNCH_FRAMES):
+        j = f - d
+        if j <= 0:
+            break
+        if modes[j] != modes[j - 1]:
+            return 1.0 + PUNCH * (1 - d / PUNCH_FRAMES)
+    return 1.0
+
+
+def captions(words: list) -> list:
+    """One word at a time: [(start, end, text)] in output time, from the word's start to the next one's
+    (at most 0.9 s), punctuation stripped, empty words dropped."""
+    ws = sorted((w for w in words if w.get("s") is not None), key=lambda w: w["s"])
+    out = []
+    for k, w in enumerate(ws):
+        nxt = ws[k + 1]["s"] if k + 1 < len(ws) else w["s"] + LAST_WORD
+        text = w["w"].strip().strip(_PUNCT).strip()
+        if text:
+            out.append((w["s"], min(nxt, w["s"] + MAX_WORD), text))
+    return out
+
+
+def is_key(text: str, keys: set) -> bool:
+    return text.lower().strip(_PUNCT) in keys
+
+
+def pop_scale(t: float, start: float, end: float | None = None, out_s: float = 0.12) -> float:
+    f = int((t - start) * FPS)
+    s = POP[f] if 0 <= f < len(POP) else 1.0
+    if end is not None and end - t < out_s:
+        s = min(s, max(0.01, (end - t) / out_s))
+    return s
+
+
+def wrap(text: str, measure, width: float) -> list:
+    lines = [""]
+    for w in text.split():
+        t = (lines[-1] + " " + w).strip()
+        if lines[-1] and measure(t) > width:
+            lines.append(w)
+        else:
+            lines[-1] = t
+    return lines
+
+
+def face_window(fx: float, fy: float, cam_w: float, cam_h: float, out_w: int, out_h: int,
+                frac_h: float = 0.99, face_at: float = 0.42) -> tuple:
+    """(x0, y0, w, h) inside the cam box: as tall as the box allows, the output's aspect, centred on the
+    face horizontally with the face at `face_at` of its height."""
+    h = cam_h * frac_h
+    w = h * out_w / out_h
+    if w > cam_w:
+        w, h = cam_w, cam_w * out_h / out_w
+    x0 = min(max(fx - w / 2, 0), cam_w - w)
+    y0 = min(max(fy - h * face_at, 0), cam_h - h)
+    return x0, y0, w, h
+
+
+def card_window(fy: float, cam_w: float, cam_h: float, aspect: float, face_at: float = 0.48) -> tuple:
+    """(x0, y0, w, h) of the full-width crop of the cam box shown on the card, following the face vertically."""
+    w = cam_w
+    h = min(cam_h, w / aspect)
+    y0 = min(max(fy - h * face_at, 0), cam_h - h)
+    return 0.0, y0, w, h
+
+
+# ------------------------------------------------------------------------------- graphics
+
+def font_file(family: str, style: str = "Bold") -> str | None:
+    """A font file for `family` + `style` (e.g. Poppins-Bold.ttf/otf) from the usual font folders or fc-match."""
+    import glob
+    import shutil
+    names = [f"{family}-{style}", f"{family}{style}", f"{family} {style}"]
+    dirs = ["~/Library/Fonts", "/Library/Fonts", "/System/Library/Fonts", "~/.local/share/fonts", "~/.fonts",
+            "/usr/share/fonts", "/usr/local/share/fonts", "C:/Windows/Fonts"]
+    for d in dirs:
+        for n in names:
+            for ext in ("ttf", "otf"):
+                hits = glob.glob(os.path.join(os.path.expanduser(d), "**", f"{n}.{ext}"), recursive=True)
+                if hits:
+                    return hits[0]
+    if shutil.which("fc-match"):
+        p = subprocess.run(["fc-match", "-f", "%{file}", f"{family}:style={style}"], capture_output=True, text=True)
+        if p.returncode == 0 and os.path.exists(p.stdout) and family.lower() in os.path.basename(p.stdout).lower():
+            return p.stdout
+    return None
+
+
+class Graphics:
+    """Pre-drawn overlays (BGRA numpy images), with a cache for caption words."""
+
+    def __init__(self, font: str, accent=(255, 214, 0), handle_color=(145, 70, 255)):
+        from PIL import ImageFont
+        self.ImageFont = ImageFont
+        self.path = font_file(font, "Bold")
+        if not self.path:
+            print(f"warning: no bold file for font {font!r}; using Pillow's default font", file=sys.stderr)
+        self.accent = tuple(accent)
+        self.handle_color = tuple(handle_color)
+        self.cache: dict = {}
+
+    def font(self, size: int):
+        if self.path:
+            return self.ImageFont.truetype(self.path, size)
+        return self.ImageFont.load_default(size=size)
+
+    @staticmethod
+    def _bgra(im):
+        import cv2
+        return cv2.cvtColor(np.array(im), cv2.COLOR_RGBA2BGRA)
+
+    def word(self, text: str, key: bool):
+        if (text, key) in self.cache:
+            return self.cache[(text, key)]
+        from PIL import Image, ImageDraw, ImageFilter
+        f = self.font(CAPTION_SIZE)
+        bb = f.getbbox(text, stroke_width=11)
+        im = Image.new("RGBA", (bb[2] - bb[0] + 30, bb[3] - bb[1] + 30), (0, 0, 0, 0))
+        ImageDraw.Draw(im).text((15 - bb[0], 15 - bb[1]), text, font=f, fill=self.accent if key else (255, 255, 255),
+                                stroke_width=11, stroke_fill=(0, 0, 0))
+        sh = Image.new("RGBA", im.size, (0, 0, 0, 0))
+        sh.putalpha(im.split()[3].filter(ImageFilter.GaussianBlur(6)).point(lambda v: int(v * 0.6)))
+        out = Image.new("RGBA", (im.width, im.height + 8), (0, 0, 0, 0))
+        out.alpha_composite(sh, (0, 8))
+        out.alpha_composite(im, (0, 0))
+        self.cache[(text, key)] = self._bgra(out)
+        return self.cache[(text, key)]
+
+    def chat_card(self, text: str, label: str = "CHAT"):
+        from PIL import Image, ImageDraw, ImageFilter
+        f, fl = self.font(CARD_SIZE), self.font(30)
+        lines = wrap(text, f.getlength, 760)
+        w = int(max(f.getlength(ln) for ln in lines) + 80)
+        h = int(70 + 62 * len(lines) + 30)
+        im = Image.new("RGBA", (w + 40, h + 60), (0, 0, 0, 0))
+        sh = Image.new("L", im.size, 0)
+        ImageDraw.Draw(sh).rounded_rectangle((20, 38, 20 + w, 38 + h), radius=36, fill=140)
+        im.paste((0, 0, 0, 255), (0, 0), sh.filter(ImageFilter.GaussianBlur(14)))
+        d = ImageDraw.Draw(im)
+        d.rounded_rectangle((20, 30, 20 + w, 30 + h), radius=36, fill=(255, 255, 255, 255),
+                            outline=self.accent + (255,), width=6)
+        d.rounded_rectangle((44, 10, 194, 62), radius=26, fill=self.accent + (255,))
+        d.text((119, 36), label, font=fl, fill=(20, 20, 20, 255), anchor="mm")
+        for k, ln in enumerate(lines):
+            d.text((60, 92 + 62 * k), ln, font=f, fill=(20, 20, 20, 255), anchor="lm")
+        return self._bgra(im)
+
+    def pill(self, text: str):
+        from PIL import Image, ImageDraw
+        f = self.font(PILL_SIZE)
+        w, h = int(f.getlength(text) + 150), 86
+        c = self.handle_color + (255,)
+        im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        d.rounded_rectangle((0, 0, w - 1, h - 1), radius=43, fill=(255, 255, 255, 255))
+        d.rounded_rectangle((6, 6, w - 7, h - 7), radius=37, fill=c)
+        d.rounded_rectangle((26, 20, 72, 58), radius=8, fill=(255, 255, 255, 255))         # speech-bubble glyph
+        d.polygon([(34, 56), (34, 70), (48, 56)], fill=(255, 255, 255, 255))
+        d.rectangle((40, 30, 45, 45), fill=c)
+        d.rectangle((53, 30, 58, 45), fill=c)
+        d.text((92, h / 2), text, font=f, fill=(255, 255, 255, 255), anchor="lm")
+        return self._bgra(im)
+
+
+def rounded_mask(w: int, h: int, r: int) -> np.ndarray:
+    from PIL import Image, ImageDraw
+    m = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(m).rounded_rectangle((0, 0, w - 1, h - 1), radius=r, fill=255)
+    return np.array(m)[..., None] / 255.0
+
+
+def blend(dst: np.ndarray, rgba: np.ndarray, x: int, y: int) -> None:
+    h, w = rgba.shape[:2]
+    x0, y0 = max(x, 0), max(y, 0)
+    x1, y1 = min(x + w, dst.shape[1]), min(y + h, dst.shape[0])
+    if x1 <= x0 or y1 <= y0:
+        return
+    s = rgba[y0 - y:y1 - y, x0 - x:x1 - x]
+    a = s[..., 3:4] / 255.0
+    dst[y0:y1, x0:x1] = (dst[y0:y1, x0:x1] * (1 - a) + s[..., :3] * a).astype(np.uint8)
+
+
+# ------------------------------------------------------------------------------- render
+
+def _boxes(layout: Layout) -> dict:
+    sc = lambda b: tuple(float(v) * K for v in b) if b else None
+    return {"cam": sc(layout.cam), "game": sc(layout.game_full), "strip": sc(layout.game_strip),
+            "viewers": sc(layout.viewer_count)}
+
+
+def _frames(list_path: str, vf: str, w: int, h: int):
+    """Decoded frames (BGR, numpy) of the stage-1 pieces, renumbered at 60 fps."""
+    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-f", "concat", "-safe", "0", "-i", list_path, "-map", "0:v:0",
+           "-vf", f"setpts=N/({FPS}*TB),{vf}", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
+    size = w * h * 3
+    try:
+        while True:
+            raw = p.stdout.read(size)
+            if len(raw) < size:
+                break
+            yield np.frombuffer(raw, np.uint8).reshape(h, w, 3)
+    finally:
+        p.stdout.close()
+        p.wait()
+
+
+def track_face(list_path: str, cam: tuple, n: int, bounds: list) -> tuple:
+    """Per-frame face centre (x, y) inside the cam box (frame pixels): YuNet at 10 fps on the cam box
+    scaled x2, interpolated to 60 fps and smoothed inside each cut."""
+    from .faces import FaceDetector, smooth_track
+    x, y, w, h = cam[2], cam[3], cam[0], cam[1]
+    W2, H2 = int(w) // 2 * 4, int(h) // 2 * 4
+    det = FaceDetector()
+    ts, xs, ys = [], [], []
+    vf = f"fps=10,scale={SRC_W}:{SRC_H},crop={int(w)}:{int(h)}:{int(x)}:{int(y)},scale={W2}:{H2}"
+    for k, fr in enumerate(_frames(list_path, vf, W2, H2)):
+        f = det.detect(np.ascontiguousarray(fr))
+        if f:
+            ts.append(k / 10)
+            xs.append(f[0] * w / W2)
+            ys.append(f[1] * h / H2)
+    fx = smooth_track(ts, xs, n, bounds, default=w / 2)
+    fy = smooth_track(ts, ys, n, bounds, default=h * 0.45)
+    return fx, fy, len(ts)
+
+
+def render(list_path: str, segs: list, words_out: list, clip: dict, layout: Layout, prof: dict,
+           mic_blocks: list | None, out: str, tmp: str) -> str:
+    """Compose the clip in style v04 from the stage-1 pieces in `list_path` and write `out` (video + audio)."""
+    try:
+        import cv2
+        import PIL  # noqa: F401
+    except ImportError:
+        raise RuntimeError("style v04 needs OpenCV and Pillow: pip install 'streamcut[faces]'") from None
+    B = _boxes(layout)
+    cw, ch, cx, cy = B["cam"]
+    n = sum(n_frames(b - a) for a, b in segs)
+    dur = n / FPS
+    bounds = piece_bounds(segs)
+    cards = card_spans(segs, clip.get("chat_cards") or [])
+    forced = clip.get("layout")
+    if not forced and clip.get("face_ranges") is not None:      # face (Z) inside these VOD ranges, card elsewhere
+        forced = [[0, dur, "S"]] + [[s, e, "Z"] for s, e in spans_out(segs, clip["face_ranges"])]
+    modes = frame_modes(n, bounds, clip.get("keep", []), mic_blocks, cards, forced)
+    bw = spans_out(segs, clip.get("bw_ranges") or [])
+    keys = {str(k).lower() for k in list(prof.get("key_words") or []) + list(clip.get("key_words") or [])}
+    caps = captions(words_out)
+    fx, fy, found = track_face(list_path, B["cam"], n, bounds)
+    if not found:
+        print(f"warning: clip {clip.get('id')}: no face found in the camera box; framing on its centre",
+              file=sys.stderr)
+
+    g = Graphics(layout.font, prof.get("accent_color") or (255, 214, 0), prof.get("handle_color") or (145, 70, 255))
+    card_imgs = [(s, e, g.chat_card(t)) for t, s, e in cards]
+    pill = g.pill(prof["handle"]) if prof.get("handle") else None
+    cmask = rounded_mask(CARD[0], CARD[1], CARD[4])
+    vbox = B["viewers"] if clip.get("viewer_count") else None
+    if clip.get("viewer_count") and not vbox:
+        print(f"warning: clip {clip.get('id')}: viewer_count asked but this OBS profile has no viewer_count box; "
+              f"ignored", file=sys.stderr)
+    vmask = None
+    if vbox:
+        vw, vh = int(vbox[0] * COUNTER_SCALE), int(vbox[1] * COUNTER_SCALE)
+        vmask = rounded_mask(vw + 24, vh + 24, 26)
+
+    def sharpen(img):
+        return cv2.addWeighted(img, 1.6, cv2.GaussianBlur(img, (0, 0), 2.0), -0.6, 0)
+
+    def compose(fr, mode, fxv, fyv):
+        if mode == "S":
+            gw, gh, gx, gy = B["game"]
+            cv = cv2.resize(fr[int(gy):int(gy + gh), int(gx):int(gx + gw)], (WO, HO))
+            top = cv[0:780].astype(np.float32)
+            cv[0:780] = (top * np.linspace(0.35, 1.0, 780)[:, None, None]).astype(np.uint8)
+            x0, y0, w, h = card_window(fyv, cw, ch, CARD[0] / CARD[1])
+            crop = fr[int(cy + y0):int(cy + y0 + h), int(cx + x0):int(cx + x0 + w)]
+            card = sharpen(cv2.resize(crop, CARD[:2], interpolation=cv2.INTER_LANCZOS4))
+            X, Y = CARD[2], CARD[3]
+            sh = cv[Y + 26:Y + 26 + CARD[1], X + 12:X + 12 + CARD[0]]
+            cv[Y + 26:Y + 26 + CARD[1], X + 12:X + 12 + CARD[0]] = (sh * 0.55).astype(np.uint8)
+            reg = cv[Y:Y + CARD[1], X:X + CARD[0]].astype(np.float32)
+            cv[Y:Y + CARD[1], X:X + CARD[0]] = (reg * (1 - cmask) + card * cmask).astype(np.uint8)
+            return cv
+        cv = np.zeros((HO, WO, 3), np.uint8)
+        x0, y0, w, h = face_window(fxv, fyv, cw, ch, WO, FACE_H)
+        crop = fr[int(cy + y0):int(cy + y0 + h), int(cx + x0):int(cx + x0 + w)]
+        cv[0:FACE_H] = sharpen(cv2.resize(crop, (WO, FACE_H), interpolation=cv2.INTER_LANCZOS4))
+        sw, sh_, sx, sy = B["strip"]
+        cv[FACE_H:HO] = cv2.resize(fr[int(sy):int(sy + sh_), int(sx):int(sx + sw)], (WO, STRIP_H))
+        cv2.line(cv, (0, FACE_H), (WO, FACE_H), (255, 255, 255), 4)
+        return cv
+
+    def counter(fr):
+        x, y, w, h = vbox[2], vbox[3], vbox[0], vbox[1]
+        cnt = cv2.resize(fr[int(y):int(y + h), int(x):int(x + w)], (int(w * COUNTER_SCALE), int(h * COUNTER_SCALE)),
+                         interpolation=cv2.INTER_LANCZOS4)
+        box = np.zeros((cnt.shape[0] + 24, cnt.shape[1] + 24, 4), np.uint8)
+        box[..., 3] = 140
+        box[12:12 + cnt.shape[0], 12:12 + cnt.shape[1], :3] = cnt
+        box[12:12 + cnt.shape[0], 12:12 + cnt.shape[1], 3] = 255
+        box[..., 3] = (box[..., 3] * vmask[..., 0]).astype(np.uint8)
+        return box
+
+    def scaled(img, s):
+        return img if abs(s - 1) < 1e-3 else cv2.resize(img, None, fx=s, fy=s, interpolation=cv2.INTER_LINEAR)
+
+    video = os.path.join(tmp, "v04_video.mp4")
+    enc = subprocess.Popen(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24",
+                            "-s", f"{WO}x{HO}", "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "veryfast",
+                            "-crf", "18", "-profile:v", "high", "-g", "120", "-pix_fmt", "yuv420p", video],
+                           stdin=subprocess.PIPE)
+    ci = 0
+    last = None
+    frames = _frames(list_path, f"scale={SRC_W}:{SRC_H}", SRC_W, SRC_H)
+    for f in range(n):
+        fr = next(frames, None)
+        fr = last if fr is None else fr                      # never short a frame
+        last = fr
+        t = f / FPS
+        mode = modes[f]
+        cv = compose(fr, mode, fx[f], fy[f])
+        if vbox:
+            box = counter(fr)
+            blend(cv, box, WO - box.shape[1] - 30, COUNTER_Y[mode])
+        if any(s <= t < e for s, e in bw):
+            cv = cv2.cvtColor(cv2.cvtColor(cv, cv2.COLOR_BGR2GRAY), cv2.COLOR_GRAY2BGR)
+        s = punch_scale(modes, f)
+        if s > 1:
+            big = cv2.resize(cv, None, fx=s, fy=s)
+            oy, ox = (big.shape[0] - HO) // 2, (big.shape[1] - WO) // 2
+            cv = np.ascontiguousarray(big[oy:oy + HO, ox:ox + WO])
+        if pill is not None:
+            blend(cv, pill, (WO - pill.shape[1]) // 2, PILL_Y)
+        for s0, e0, img in card_imgs:
+            if s0 <= t < e0:
+                im = scaled(img, pop_scale(t, s0, e0))
+                y = int(CARD_Y[mode] + 6 * math.sin(2 * math.pi * (t - s0) / 1.8) - (im.shape[0] - img.shape[0]) / 2)
+                blend(cv, im, (WO - im.shape[1]) // 2, y)
+        while ci < len(caps) and caps[ci][1] <= t:
+            ci += 1
+        if ci < len(caps) and caps[ci][0] <= t < caps[ci][1]:
+            s0, _e, text = caps[ci]
+            img = g.word(text, is_key(text, keys))
+            sc = pop_scale(t, s0)
+            if img.shape[1] * sc > 1000:
+                sc *= 1000 / (img.shape[1] * sc)
+            im = scaled(img, sc)
+            blend(cv, im, (WO - im.shape[1]) // 2, int(CAPTION_Y[mode] - im.shape[0] / 2))
+        enc.stdin.write(cv.tobytes())
+    frames.close()
+    enc.stdin.close()
+    if enc.wait() != 0:
+        raise RuntimeError("style v04: the video encoder failed")
+
+    # the same audio as the classic render, under the composed video
+    audio = (f"[1:a]asetpts=PTS-STARTPTS,{loudnorm()},afade=t=out:st={max(dur - 0.25, 0):.3f}:d=0.25,"
+             f"{exact_length(dur)}[aout]")
+    ffmpeg("-i", video, "-f", "concat", "-safe", "0", "-i", list_path, "-filter_complex", audio,
+           "-map", "0:v:0", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+           "-movflags", "+faststart", out)
+    return out
