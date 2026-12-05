@@ -47,8 +47,23 @@ def insert_durations(inserts: dict, assets: str | None) -> tuple[dict, list]:
     return durs, warns
 
 
-def build(spec: dict, words: list, font: str = "Poppins", insert_durs: dict | None = None) -> dict:
-    """`insert_durs`: real insert lengths (insert_durations); they win over the spec's `dur`."""
+STYLES = ("classic", "v05")
+
+
+def _vod_list(x) -> list:
+    return [[float(a), float(b)] for a, b in (x or [])]
+
+
+def build(spec: dict, words: list, font: str = "Poppins", insert_durs: dict | None = None,
+          style: str | None = None) -> dict:
+    """`insert_durs`: real insert lengths (insert_durations); they win over the spec's `dur`.
+    `style`: "classic" (karaoke subtitles, stickers, camera pop-ups) or "v05" (camera card, one word at a
+    time inside it, chat cards, chapter titles; no stickers); the spec's `style` wins."""
+    import sys
+    style = spec.get("style") or style or "classic"
+    if style not in STYLES:
+        raise ValueError(f"unknown summary style {style!r} ({', '.join(STYLES)})")
+    v05 = style == "v05"
     T = spec.get("xfade", 0.40)
     LEAD = spec.get("lead", 0.35)
     max_gap = spec.get("max_gap", 0.7)
@@ -62,7 +77,15 @@ def build(spec: dict, words: list, font: str = "Poppins", insert_durs: dict | No
     blur = [[float(a), float(b)] for a, b in spec.get("blur", spec.get("BLUR", []))]   # VOD time
     music = [[float(a), float(b)] for a, b in spec.get("music", [])]                   # VOD time
     plan = {"T": T, "LEAD": LEAD, "inserts": inserts, "blur": blur, "music": music,
-            "blur_chat": bool(spec.get("blur_chat")), "chapters": []}
+            "blur_chat": bool(spec.get("blur_chat")), "style": style, "chapters": []}
+    if v05:
+        plan.update({"face_ranges": _vod_list(spec.get("face_ranges")), "bw_ranges": _vod_list(spec.get("bw_ranges")),
+                     "chat_cards": [[str(t), float(a), float(b)] for t, a, b in spec.get("chat_cards") or []],
+                     "key_words": list(spec.get("key_words") or [])})
+        dropped = sorted({e["kind"] for e in spec.get("effects", []) if e["kind"] in ("sticker", "card", "cam")})
+        if dropped:
+            print(f"warning: summary style v05 ignores {', '.join(dropped)} effects (no text stickers; the camera "
+                  f"is a card: use face_ranges for reactions)", file=sys.stderr)
     k_xf = 0
     n_ch = len(spec["chapters"])
     for ci, chap in enumerate(spec["chapters"]):
@@ -147,8 +170,12 @@ def build(spec: dict, words: list, font: str = "Poppins", insert_durs: dict | No
         for i, ev in enumerate(events):
             if i + 1 < len(events):
                 ev[1] = min(ev[1], events[i + 1][0])
-            if ev[1] - ev[0] >= 0.02:
+            if ev[1] - ev[0] >= 0.02 and not v05:            # v05 draws one word at a time on the camera card
                 ass.append(dialogue(ev[0], ev[1], "Sub", ev[2]))
+        if v05:                                              # each item's words in its own output time
+            for i, it in enumerate(items):
+                it["words"] = [{"w": x["w"], "s": round(x["s"] - it["out_start"], 3),
+                                "e": round(x["e"] - it["out_start"], 3)} for x in wout if x["k"] == i]
 
         fx = {"zoom": [], "cam": [], "sfx": []}
         for e in spec.get("effects", []):
@@ -167,6 +194,8 @@ def build(spec: dict, words: list, font: str = "Poppins", insert_durs: dict | No
             kind = e["kind"]
             if kind == "zoom":
                 fx["zoom"].append([round(o0, 3), round(o1, 3), *e["rect"]])
+            elif kind in ("sticker", "card", "cam") and v05:
+                continue
             elif kind == "cam":
                 fx["cam"].append([round(o0, 3), round(o1, 3)])
             elif kind == "sfx":
@@ -210,7 +239,8 @@ def build(spec: dict, words: list, font: str = "Poppins", insert_durs: dict | No
             fx["sfx"].append([0.0, spec["whoosh"], 0.5, None])
 
         plan["chapters"].append({"id": f"{ci + 1:02d}", "title": chap.get("title", ""), "items": items, "dur": dur,
-                                 "fx": fx, "ass": "\n".join(ass) + "\n", "dip_in": ci > 0, "dip_out": ci < n_ch - 1})
+                                 "fx": fx, "ass": "\n".join(ass) + "\n", "dip_in": ci > 0, "dip_out": ci < n_ch - 1,
+                                 "viewer_count": bool(chap.get("viewer_count"))})
     return plan
 
 
@@ -228,7 +258,8 @@ def build_file(spec_path: str, words_path: str, out_path: str, font: str = "Popp
         print("warning:", w, file=sys.stderr)
     ranges = [r[:2] for ch in spec["chapters"] for r in ch["ranges"] if isinstance(r, list)]
     words = refine_long_words(json.load(open(words_path)), mic, ranges=ranges or None)
-    plan = build(spec, words, font, durs)
+    from .. import creator
+    plan = build(spec, words, font, durs, style=creator.load().get("summary_style"))
     json.dump(plan, open(out_path, "w"), ensure_ascii=False, indent=1)
     total = sum(c["dur"] for c in plan["chapters"])
     for c in plan["chapters"]:

@@ -20,9 +20,12 @@ lives in `~/.streamcut/creator.json` (or the file named by `$STREAMCUT_CREATOR`)
 | `editorial_notes` | What worked or flopped on this channel; the agent follows it over general advice | — |
 | `corrections_map` | Words the transcriber keeps getting wrong → right; applied after every transcription | `{}` |
 | `style` | Vertical clip style: `classic` or `v04` (card / face, one word at a time) | `classic` |
-| `handle` | Channel name on a pill all through v04 clips (`""` = none) | `""` |
+| `handle` | Channel name next to the facecam in v04 clips (`""` = none) | `""` |
+| `handle_mode` | `tag`: pops in on the first cut to the face and at the end; `fixed`: a pill all through the clip (as in v0.4); `off` | `tag` |
+| `handle_seconds`, `handle_outro` | How long the tag stays when it pops in; whether it comes back in the last 2 s | `3.5` / `true` |
 | `handle_color`, `accent_color` | v04 colours (RGB): the pill; key words and chat cards | purple / yellow |
-| `key_words` | Words always shown in the accent colour in v04 captions | `[]` |
+| `key_words` | Words always shown in the accent colour in v04 / v05 captions | `[]` |
+| `summary_style` | Horizontal summary style: `classic` (karaoke subtitles, stickers) or `v05` (camera card with the words, chat cards, chapter titles; no stickers) | `classic` |
 
 ```bash
 streamcut creator                                  # show it (and what is still missing)

@@ -47,7 +47,7 @@ story, what to call them) is done by **you or by an AI agent**. streamcut ships 
 |---|---|
 | **Vertical clips** `NN - Title.mp4` | 1080×1920/60. Silences trimmed to the voice and long pauses split. Two styles: **classic** (split / face punch-in / game, switched by mic level, karaoke subtitles) and **v04** (game full screen with the facecam as a card, or the tracked face on top, one word at a time with a pop, chat messages drawn as cards, your channel name on a pill). Optional blur for nudity or names, and copyrighted music removed while the voice is kept. |
 | **Compilations** | Many moments of one topic, in order, as one vertical video. |
-| **Supercut summary** | 1920×1080/60 chapters with J-cuts, transitions, stickers, sound effects, camera pop-ups, zooms and a recurring meme. |
+| **Supercut summary** | 1920×1080/60 chapters with J-cuts, transitions, sound effects, zooms and a recurring meme. Two styles: **classic** (karaoke subtitles, stickers, camera pop-ups) and **v05** (the facecam as a card that follows your face and grows on reactions, one word at a time on it, chat cards and a title per chapter). |
 | **Editable project** | Final Cut Pro (FCPXML 1.10), or Premiere Pro / DaVinci Resolve (FCP7 XML + `.srt`), with markers for the censored parts. |
 | **A text to post** | `NN - Title.txt` next to each clip: a hook, a question for the comments and hashtags. |
 | **Verification** | Every render is checked: audio and video within one frame, no unexpected silence, and a full decode with no errors. |

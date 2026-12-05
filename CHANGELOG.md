@@ -6,7 +6,20 @@ Todos los cambios importantes. Las versiones siguen las etapas de [docs/ROADMAP.
 
 ## [Sin publicar]
 
+### Agregado
+- **Estilo v05 del resumen horizontal** (`summary_style: "v05"` en el perfil de creador o `"style": "v05"` en
+  el spec): la cámara como tarjeta 4:3 redondeada con borde blanco y sombra que tapa la cámara de la escena y
+  sigue tu cara; crece en las reacciones (`face_ranges`); una palabra a la vez sobre el pecho, dentro de la
+  tarjeta; tarjetas de chat (`chat_cards`); título de cada capítulo; contador de espectadores por capítulo
+  (`"viewer_count": true`); blanco y negro (`bw_ranges`). Sin stickers de texto. Se compone cada tramo antes
+  de las transiciones. Los proyectos editables lo marcan con marcadores.
+- Perfil de OBS: `summary_card`, el recuadro de la tarjeta de cámara del resumen.
+
 ### Cambiado
+- **El usuario del canal en los clips v04 ahora es un gafete** pegado a la cámara (más chico) que aparece en
+  el primer corte a la cara durante 3.5 s y otra vez los últimos 2 s, y le cede el lugar a las tarjetas de
+  chat. Perfil: `handle_mode` (`tag` / `fixed` / `off`), `handle_seconds`, `handle_outro`; por clip,
+  `"handle": false`.
 - La documentación está primero en español (`*.md`), con versiones en inglés (`*.en.md`).
 
 ## [0.4.0] — 2026-12-04

@@ -20,9 +20,12 @@ en `~/.streamcut/creator.json` (o en el archivo que indique `$STREAMCUT_CREATOR`
 | `editorial_notes` | Qué funcionó o no en tu canal; el agente lo sigue por encima de los consejos generales | — |
 | `corrections_map` | Palabras que la transcripción escribe mal → bien; se aplica después de cada transcripción | `{}` |
 | `style` | Estilo de los clips verticales: `classic` o `v04` (tarjeta / cara, una palabra a la vez) | `classic` |
-| `handle` | Nombre del canal en una pastilla durante todo el clip v04 (`""` = ninguno) | `""` |
+| `handle` | Nombre del canal junto a la cámara en los clips v04 (`""` = ninguno) | `""` |
+| `handle_mode` | `tag`: gafete que aparece en el primer corte a la cara y al final; `fixed`: pastilla todo el clip (como en v0.4); `off` | `tag` |
+| `handle_seconds`, `handle_outro` | Cuánto se queda el gafete al aparecer; si vuelve a salir los últimos 2 s | `3.5` / `true` |
 | `handle_color`, `accent_color` | Colores del v04 (RGB): la pastilla; palabras clave y tarjetas de chat | morado / amarillo |
-| `key_words` | Palabras que siempre salen en el color de acento en los subtítulos v04 | `[]` |
+| `key_words` | Palabras que siempre salen en el color de acento en los subtítulos v04 / v05 | `[]` |
+| `summary_style` | Estilo del resumen horizontal: `classic` (subtítulos karaoke, stickers) o `v05` (tarjeta de cámara con las palabras, tarjetas de chat, títulos de capítulo; sin stickers) | `classic` |
 
 ```bash
 streamcut creator                                  # muéstralo (y lo que todavía falta)

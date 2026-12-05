@@ -108,7 +108,8 @@ def encode(plan: dict, work: str, cid: str, layout: Layout, assets: str) -> str:
     inputs, fc, n_in, lens = [], [], 0, []
     for i, it in enumerate(c["items"]):
         lst = os.path.join(d, f"i{i:02d}.txt")
-        inputs += ["-f", "concat", "-safe", "0", "-i", lst]
+        composed = os.path.join(d, f"i{i:02d}_v05.mkv")          # summary style v05: the item's composed video
+        inputs += ["-i", composed] if os.path.exists(composed) else ["-f", "concat", "-safe", "0", "-i", lst]
         fc.append(f"[{n_in}:v]settb=AVTB,setpts=N/({FPS}*TB),format=yuv420p,setsar=1[v{i}]")
         n_in += 1
         inputs += ["-f", "concat", "-safe", "0", "-i", lst]
@@ -151,7 +152,9 @@ def encode(plan: dict, work: str, cid: str, layout: Layout, assets: str) -> str:
         fc.append(f"[cc]crop={cw}:{ch}:{cx}:{cy},scale={pw}:{ph}:flags=lanczos,pad={pw + 16}:{ph + 16}:8:8:white[camp]")
         fc.append(f"[cb][camp]overlay={px}:{py}:enable='{expr}'[vcam]")
         vcur = "vcam"
-    post = [f"trim=end_frame={n_frames(dur)}", "setpts=PTS-STARTPTS", f"ass={os.path.join(d, 'subs.ass')}"]
+    post = [f"trim=end_frame={n_frames(dur)}", "setpts=PTS-STARTPTS"]
+    if plan.get("style") != "v05":                                # v05 draws its words in style_v05
+        post.append(f"ass={os.path.join(d, 'subs.ass')}")
     if c["dip_in"]:
         post.append("fade=t=in:st=0:d=0.3")
     if c["dip_out"]:
@@ -243,6 +246,9 @@ def render(plan_path: str, src: str, work: str, out: str, layout: Layout, assets
         if chapters and c["id"] not in chapters:
             continue
         cut(plan, src, work, c["id"], layout, assets)
+        if plan.get("style") == "v05":
+            from .style_v05 import compose_chapter
+            compose_chapter(plan, work, c["id"], layout)
         path = encode(plan, work, c["id"], layout, assets)
         rendered.append((path, music_silences(plan, c["id"])))
         print(f"chapter {c['id']}: video {duration(path, 'v:0'):.2f}s / audio {duration(path, 'a:0'):.2f}s "

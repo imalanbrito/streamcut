@@ -61,7 +61,10 @@ and are rewritten), so a stream folder can be renamed (`rename_project`) and a m
   `bw_ranges` (black and white), `key_words` (accent colour). Faces are tracked with YuNet (OpenCV
   `FaceDetectorYN`, model in `~/.streamcut/models/`) at 10 fps and smoothed inside each cut. The face framing
   enlarges the facecam box ~5x when it is ~280x210 px of a 1080p stream: a bigger camera in the OBS scene (or
-  a separate camera recording) looks much sharper.
+  a separate camera recording) looks much sharper. The creator's `handle` is a small tag on the card's bottom
+  edge (card) or on the face/game split (face): it pops in on the first cut to the face for `handle_seconds`,
+  again in the last 2 s (`handle_outro`), and gives way to chat cards; `handle_mode: "fixed"` keeps the v0.4
+  pill all through the clip, `"off"` hides it; a clip's `"handle": false` hides it in that clip.
 * `viewer_count: true`: overlay the scene's Twitch viewer counter (profile field `viewer_count`, a box on the
   2560x1440 canvas) top right, x`viewer_count_scale` (1.75) of its 1080p size on a black@0.55 frame. It is
   cropped from the same cut pieces, so the number changes in sync, and it is blurred with the game.
@@ -90,6 +93,16 @@ and are rewritten), so a stream folder can be renamed (`rename_project`) and a m
 * `blur` (or `BLUR`): `[[a, b], ...]` in VOD time; the game is blurred, the facecam stays sharp.
 * `blur_chat: true`: blur the scene's chat overlay (OBS profile field `chat`) in the whole summary, where
   viewers' names would otherwise be readable; the editable projects get a marker per chapter.
+* `style`: `"classic"` or `"v05"` (default: the creator profile's `summary_style`). v05
+  (`streamcut/summary/style_v05.py`) composes every item before the transitions: the facecam as a rounded 4:3
+  card with a white border and a soft shadow over the scene's camera (OBS profile `summary_card`, default: a
+  card covering the camera and viewer counter boxes), cropped around the tracked face; one word at a time on
+  the chest, inside the card; a chapter title (number + title) at the start of each chapter. No text
+  stickers and no camera pop-ups (`sticker`, `card`, `cam` effects are ignored with a warning); sound
+  effects, zooms, blur and music work as in classic. v05 fields (VOD time): `face_ranges` (the card grows to
+  900 px for reactions and punchlines), `chat_cards` (`[["message", a, b], ...]`, top right of the card),
+  `bw_ranges`, `key_words`; per chapter `"viewer_count": true` (the scene's counter top right, x1.5).
+  The editable projects mark the face ranges, chat cards and black and white stretches.
 
 ### plan.json (EDL)
 Per chapter: `items` (pieces in order, transition type, J-cut flag, output start), `dur`, `fx`

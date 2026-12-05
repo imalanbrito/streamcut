@@ -218,6 +218,8 @@ def build(plan: dict, spec: dict, words: list, sfx_resolver=None, fps: int = FPS
         kind = e["kind"]
         if kind == "sfx":
             add_sfx(s, e["name"], e.get("vol", 0.5), e.get("trim"))
+        elif kind in ("sticker", "card") and plan.get("style") == "v05":
+            continue                        # v05 has no text stickers
         elif kind in ("sticker", "card"):
             end = snap(e["t1"], False) or (s + fr(e["t1"] - t0))
             end = end if end > s else s + fr(1.5)
@@ -234,6 +236,13 @@ def build(plan: dict, spec: dict, words: list, sfx_resolver=None, fps: int = FPS
     for key, label in (("blur", L["censor"]), ("music", L["music"])):
         for off, dur in vod_spans(tl.pieces, plan.get(key) or spec.get(key) or [], fps):
             tl.markers.append(Marker(off, dur, label, "todo", nxt()))
+    if plan.get("style") == "v05":         # the camera card, chat cards and black and white, as to-do markers
+        for key, label in (("face_ranges", L["cam"]), ("bw_ranges", L["bw"])):
+            for off, dur in vod_spans(tl.pieces, plan.get(key) or [], fps):
+                tl.markers.append(Marker(off, dur, label, "todo", nxt()))
+        for text, a, b in plan.get("chat_cards") or []:
+            for off, dur in vod_spans(tl.pieces, [[a, b]], fps)[:1]:
+                tl.markers.append(Marker(off, dur, L["chat_card"].format(text=text), "todo", nxt()))
     for at, title in chapter_marks:
         tl.markers.append(Marker(at, 1, title, "chapter", nxt()))
         if plan.get("blur_chat"):           # the rendered summary blurs the chat box everywhere

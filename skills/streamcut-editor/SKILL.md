@@ -145,7 +145,9 @@ time. Extra clip fields:
 - `bw_ranges`: black and white for a sad or humiliating punchline (a second or two, not more).
 - `key_words`: words of this clip in the accent colour (the punchline, the running joke); the creator's
   `key_words` are always added.
-- The creator's `handle` shows on a pill all through the clip; `viewer_count` works the same as in classic.
+- The creator's `handle` pops in next to the facecam on the first cut to the face and again at the end (the
+  creator can change this in their profile: `handle_mode`); `"handle": false` hides it in one clip.
+  `viewer_count` works the same as in classic.
 
 ## Titles
 
@@ -178,6 +180,14 @@ sound effects, camera pop-ups, zooms, a recurring meme) — see `examples/summar
 and copyrighted music in `music`; the editable projects mark both on the timeline. Stickers are short,
 uppercase, funny reframings of what was said, in the creator's language; one every 10–20 s at most;
 sound effects only on punchlines.
+
+**Summary style v05** (the creator's `summary_style`, or `"style": "v05"` in the spec): the facecam becomes a
+card with the words on it; there are **no text stickers** (don't write `sticker`, `card` or `cam` effects).
+Instead: `face_ranges` (VOD time) where the card grows — punchlines, reactions, reading the chat, while the game
+is blurred; `chat_cards` when the streamer reads a chat message that is part of the joke (never the user name);
+`bw_ranges` for a sad or humiliating punchline; `key_words`; and `"viewer_count": true` on chapters about the
+viewer count. Sound effects stay. Use `blur_chat` only when chat names on screen are a problem for this creator
+(check their `editorial_notes`).
 
 ## If something in streamcut was fixed meanwhile
 

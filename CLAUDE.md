@@ -18,7 +18,7 @@ Motor open-source que convierte VODs largos de stream (OBS) en:
 donde el usuario da instrucciones y un agente edita → **skill** con el criterio editorial.
 Hoy el modo es *streamer*; después vendrán vlog, podcast y tutorial (ver `docs/ROADMAP.md` §6).
 
-## Estado actual (léelo) — actualizado 2026-12-04 (v0.4 hecha, ver abajo)
+## Estado actual (léelo) — actualizado 2026-12-04 (v0.4, v0.4.1 y v0.5 hechas, ver abajo)
 
 - `streamcut/` es la **v0.2** (en `main`): clips y compilados corren de punta a punta con el CLI sobre
   el VOD del día 6 y coinciden con lo entregado con legacy (duraciones ±0.02 s, cortes, subtítulos,
@@ -54,6 +54,92 @@ transcripción, perfil de OBS) vive en **su perfil de creador** `~/.streamcut/cr
 configuración va al perfil de creador (o al perfil de OBS) y el texto genérico va en la skill. Ejemplos de otros
 creadores: `examples/creators/`; `tests/test_creator.py` prueba de punta a punta un segundo creador (inglés,
 otra escena de OBS, otras carpetas). Este CLAUDE.md sí puede tener datos del autor (es su guía de desarrollo).
+
+## v0.4.1 — usuario del canal menos invasivo (2026-12-04)
+
+El autor siente que la pastilla del usuario (`handle`) estorba: hoy está fija, centrada en y = 1560, todo el clip,
+encima del juego. Pidió que sea **un popup que aparezca en el primer corte a su cara, pegado a la facecam, y que se
+quite después de unos segundos**. **No se re-renderizan los clips ya hechos**; aplica a los próximos.
+
+1. **Más chica y pegada a la cámara** (como gafete): texto 44 → 32 px, alto 86 → 62, borde blanco 4 px, alfa 0.92.
+   - Modo S (tarjeta): centrada en el borde inferior de la tarjeta de cámara, mitad dentro y mitad fuera
+     (centro en y = CARD.y + CARD.h = 710).
+   - Modo Z (cara): centrada sobre la línea blanca que separa cara y franja del juego (centro en y = FACE_H = 1180).
+   - Se dibuja con la posición del modo del cuadro actual (si cambia de modo mientras está visible, se va con la cámara).
+2. **Cuándo sale** (función pura `handle_spans(modes, n, cards, prof) -> [(t0, t1)]`, en tiempo de salida):
+   - Entra en el **primer cuadro en modo Z** (primer corte a la cara). Si el clip abre en Z, a los 0.3 s. Si no hay
+     Z en los primeros 8 s, entra a los 0.3 s pegada a la tarjeta (modo S).
+   - Entrada con el mismo pop (`POP`); se queda **`handle_seconds` = 3.5 s**; sale en 0.25 s (alfa a 0 y escala a 0.9).
+   - **Remate** (`handle_outro`, por defecto `true`): vuelve a salir los **últimos 2 s** del clip, como llamado a
+     seguir el canal. Si el clip dura menos de 8 s, solo la entrada.
+   - **Cede el lugar a las tarjetas de chat** (en modo S chocan: la tarjeta de chat empieza en y = 700): si una
+     tarjeta está visible, la pastilla no se dibuja; si eso cae en la entrada, la entrada se recorre a cuando la
+     tarjeta se va (mismos 3.5 s).
+3. **Configuración** en el perfil de creador: `handle_mode`: `"tag"` (nuevo, por defecto) | `"fixed"` (el
+   comportamiento de v0.4, para quien lo quiera) | `"off"`; `handle_seconds` (3.5) y `handle_outro` (true). Por
+   clip: `"handle": false` la quita de ese clip. Documentarlo en `docs/CREATOR.md`; nada del autor en el código.
+4. **Horizontal**: sigue sin usuario (v0.5, punto 8).
+5. **Tests**: `handle_spans` con clip que abre en Z, que abre en S con Z a los 5 s, sin Z, con tarjeta de chat
+   encima de la entrada, clip de 6 s; y que `"fixed"` dé lo mismo que v0.4 (todo el clip, y = 1560).
+
+**Hecho (2026-12-04), notas:** `style_v04.handle_spans` + `tag_look` (pop de entrada; sale encogiéndose a 0.9 y
+desvaneciéndose en 0.25 s; el remate se queda hasta el final), `Graphics.tag` (la pastilla escalada a 62 px),
+`TAG_Y` S = 710 / Z = 1180; perfil `handle_mode`/`handle_seconds`/`handle_outro`, clip `"handle": false` (también en
+`add_clip`). Tests en `tests/test_v041.py`. Clip 02 del día 11 re-renderizado en el scratchpad: entra a los 0.3 s
+(abre en Z), se va a los ~4 s y vuelve en los últimos 2 s; 62.567 s video = audio, `verify` OK.
+
+## v0.5 — estilo nuevo del resumen horizontal (2026-12-04)
+
+Después de la v0.4 el autor pidió llevar el mismo estilo al resumen horizontal, **sin difuminar el chat** (en el
+horizontal quiere el chat de la escena visible: no usar `blur_chat` en sus resúmenes). Prototipo aprobado para
+revisión (fuera del repo): `~/Desktop/Streams/_herramientas/prototipos/resumen_v05/` (`resumen_v05.py`, `LEEME.md`).
+Resultado: `Clips/2026-12-03 GTA VI dia 11 (20 espectadores en Twitch)/Resumen del stream 2026-12-03 - estilo supercut.mp4`
+(el anterior, con el chat difuminado, en `_trabajo/anteriores/`).
+
+Implementar como `style: "v05"` del resumen (spec o perfil de creador), sin romper el estilo actual:
+
+1. **Tarjeta de cámara** en lugar de la caja de OBS: 507x380 (4:3) en (24, 466), esquinas de 30 px, borde blanco
+   de 6 px y una sombra suave con la misma forma redondeada (máscara redondeada con desenfoque gaussiano de 16 px,
+   60 % de opacidad, desplazada 6 px abajo; no un rectángulo recortado, el autor lo notó); tapa la cámara y el contador de la escena. Recorte que **sigue la cara** (YuNet a 10 fps sobre la
+   caja de la cámara, suavizado gaussiano σ ≈ 0.15 s).
+2. **Modo reacción**: en `face_ranges` (tiempo del VOD) la tarjeta crece a 900x675 anclada abajo a la izquierda,
+   con animación suave (smoothstep, ~0.23 s) y un recorte un poco más cerrado en la cara. Va bien en remates,
+   reacciones al chat y cuando el juego está difuminado.
+3. **Subtítulos palabra por palabra dentro de la tarjeta de cámara, siguiendo la cara** (como el clip de
+   referencia): la palabra va sobre el pecho, en x = x de la cara y y = y de la cara + 0.95 × alto de la cara
+   (posiciones de la cara pasadas a coordenadas de la tarjeta), siempre dentro de la tarjeta (con margen de 10–20 px).
+   Tamaño proporcional a la tarjeta (alto de letra ≈ 0.16 × alto de la tarjeta, así crece con el modo reacción),
+   Poppins Bold, blanco con contorno negro, palabras clave en amarillo y rebote de entrada.
+4. **Sin stickers de texto** en el horizontal: al autor no le gustan los enunciados ("LLUVIA DE ROSAS",
+   "HUMILLADO"…), siente que no van con el video. Los efectos de sonido sí se quedan.
+5. **Tarjetas de chat** (`chat_cards`, igual que v0.4) arriba, en y = 150, en el espacio a la derecha de la tarjeta
+   (son mensajes del chat, no enunciados del editor).
+6. **Título de capítulo** al inicio de cada capítulo (0.2–2.7 s): pastilla oscura con el número en un círculo
+   amarillo y el título, arriba al centro, con rebote.
+7. **Contador de Twitch** (`viewer_count` por capítulo) arriba a la derecha, x1.5, sobre fondo negro redondeado.
+8. **Sin usuario de Twitch** en el horizontal (el autor no lo quiere ahí; la pastilla `handle` es solo para los
+   clips verticales).
+9. **Blanco y negro** por tramos (`bw_ranges`).
+10. El FCPXML sigue igual (cámara, palabras y tarjetas como marcadores por ahora).
+
+Notas técnicas del prototipo:
+- El mapeo VOD → resumen es `inicio del capítulo + out_start del ítem + desplazamiento dentro de sus segmentos
+  cuantizados`; el video de un ítem con transición empieza en `out_start` (se verificó cuadro por cuadro).
+- Se compuso encima del resumen ya renderizado (sin `ass`), así que en las transiciones de 0.4 s la tarjeta muestra
+  la cámara mezclada; en la implementación conviene componer por ítem antes del `xfade`.
+- ~33 cuadros/s en la VM de 3 núcleos (15 167 cuadros en 4 bloques de ~2 min).
+
+**Hecho (2026-12-04), notas:** `streamcut/summary/style_v05.py`; `summary_style` en el perfil de creador (el del autor
+ya trae `v05`) o `"style"` en el spec. Se compone **cada ítem antes del `xfade`** (`render.cut` → `compose_chapter` →
+`i{NN}_v05.mkv`, que `encode` usa como video del ítem; el audio sale de las piezas como siempre). El plan guarda las
+palabras de cada ítem en su propio tiempo (`items[].words`) y no escribe subtítulos ni stickers en el `ass`
+(`sticker`/`card`/`cam` se ignoran con aviso). Campos del spec: `face_ranges`, `chat_cards`, `bw_ranges`,
+`key_words`, y por capítulo `viewer_count`. Perfil de OBS: `summary_card` (por defecto, una tarjeta 4:3 que tapa la
+cámara y el contador; el del autor y `examples/layout.2026-11-29.json`: `[507, 380, 24, 466]`). Tamaño de letra
+relativo a la tarjeta usando el alto detectado de la cara (YuNet) en vez de una constante. FCPXML/xmeml: marcadores de
+cámara en grande, tarjetas de chat y blanco y negro; sin títulos de stickers. Día 11 completo con los tramos del
+prototipo (en el scratchpad): mismas duraciones por capítulo, 252.78 s video = audio, `verify` OK, cuadros iguales al
+aprobado; ~9 min en la Mac (4.2 min de resumen). Tests en `tests/test_v05.py`.
 
 ## v0.4 — estilo nuevo de los clips verticales (2026-12-04)
 

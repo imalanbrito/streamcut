@@ -46,7 +46,7 @@ historia, qué título ponerles) lo haces **tú o un agente de IA**. Para eso tr
 |---|---|
 | **Clips verticales** `NN - Título.mp4` | 1080×1920 a 60 fps. Silencios recortados a la voz y pausas largas partidas. Dos estilos: **clásico** (pantalla dividida / acercamiento a la cara / juego completo, según el volumen del micrófono, con subtítulos tipo karaoke) y **v04** (el juego en pantalla completa con la cámara encima como tarjeta, o la cara siguiendo tu rostro arriba; una palabra a la vez con rebote, mensajes del chat dibujados como tarjetas y tu usuario en una pastilla). Desenfoque opcional para desnudos o nombres, y quita música con derechos sin perder tu voz. |
 | **Compilados** | Varios momentos de un mismo tema, en orden, en un solo video vertical. |
-| **Resumen supercut** | Capítulos en 1920×1080 a 60 fps con J-cuts, transiciones, stickers, efectos de sonido, cámara en grande, zooms y un meme recurrente. |
+| **Resumen supercut** | Capítulos en 1920×1080 a 60 fps con J-cuts, transiciones, efectos de sonido, zooms y un meme recurrente. Dos estilos: **clásico** (subtítulos karaoke, stickers, cámara en grande) y **v05** (la cámara como tarjeta que sigue tu cara y crece en las reacciones, una palabra a la vez sobre ella, tarjetas de chat y título en cada capítulo). |
 | **Proyecto editable** | Final Cut Pro (FCPXML 1.10), o Premiere Pro / DaVinci Resolve (FCP7 XML + `.srt`), con marcadores en las partes censuradas. |
 | **Texto para publicar** | `NN - Título.txt` junto a cada clip: un gancho, una pregunta para los comentarios y hashtags. |
 | **Verificación** | Cada render se revisa: audio y video con la misma duración (±1 cuadro), sin silencios inesperados y sin errores al decodificar. |

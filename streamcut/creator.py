@@ -37,10 +37,14 @@ DEFAULTS: dict = {
     "editorial_notes": "",          # what worked or not on this channel (metrics, audience habits)
     "corrections_map": {},          # words the transcriber keeps getting wrong -> right (applied on transcribe)
     "style": "classic",             # vertical clip style: "classic" (split/zoom/game) or "v04" (card/face, word captions)
-    "handle": "",                   # style v04: channel name shown on a pill all through the clip ("" = none)
+    "handle": "",                   # style v04: channel name shown next to the facecam ("" = none)
+    "handle_mode": "tag",           # "tag": pops in on the first cut to the face and at the end; "fixed": whole clip; "off"
+    "handle_seconds": 3.5,          # how long the tag stays when it pops in
+    "handle_outro": True,           # show the tag again in the last 2 s (a call to follow)
     "handle_color": [145, 70, 255], # style v04: pill colour (RGB)
     "accent_color": [255, 214, 0],  # style v04: key words, chat card border
     "key_words": [],                # style v04: words always shown in the accent colour
+    "summary_style": "classic",     # horizontal summary: "classic" (karaoke subtitles, stickers) or "v05" (camera card, words on it)
 }
 
 REQUIRED = ("language", "clips_root", "folder_pattern", "obs_profile")
@@ -126,12 +130,14 @@ LABELS = {
            "music": "REMOVE MUSIC: turn the game audio down (keep the voice)",
            "cam": "CAMERA BIG (reaction)", "zoom": "ZOOM", "transition": "TRANSITION + whoosh",
            "chat": "BLUR CHAT: chat users' names are on screen (whole chapter)",
+           "chat_card": "CHAT CARD: {text}", "bw": "BLACK AND WHITE",
            "summary_job": "Summary", "chapters": "chapters", "transcription": "Transcription",
            "render": "Render"},
     "es": {"chapter": "Capítulo {n}", "censor": "CENSURAR: desenfocar el juego (la cámara queda nítida)",
            "music": "QUITAR MÚSICA: bajar el audio del juego (dejar la voz)",
            "cam": "CÁMARA EN GRANDE (reacción)", "zoom": "ZOOM", "transition": "TRANSICIÓN + whoosh",
            "chat": "DIFUMINAR CHAT: se ven nombres del chat (todo el capítulo)",
+           "chat_card": "TARJETA DE CHAT: {text}", "bw": "BLANCO Y NEGRO",
            "summary_job": "Resumen", "chapters": "capítulos", "transcription": "Transcripción",
            "render": "Render"},
 }

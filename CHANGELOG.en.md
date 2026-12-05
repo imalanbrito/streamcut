@@ -6,7 +6,19 @@ All notable changes. Versions follow the milestones in [docs/ROADMAP.md](docs/RO
 
 ## [Unreleased]
 
+### Added
+- **Summary style v05** (`summary_style: "v05"` in the creator profile or `"style": "v05"` in the spec): the
+  facecam as a rounded 4:3 card with a white border and a shadow, covering the scene's camera and following
+  the face; it grows on reactions (`face_ranges`); one word at a time on the chest, inside the card; chat cards
+  (`chat_cards`); a title per chapter; the viewer counter per chapter (`"viewer_count": true`); black and white
+  (`bw_ranges`). No text stickers. Every item is composed before the transitions. The editable projects mark
+  it with markers.
+- OBS profile: `summary_card`, the box of the summary's camera card.
+
 ### Changed
+- **The channel name in v04 clips is now a tag** next to the facecam (smaller) that pops in on the first cut
+  to the face for 3.5 s and again in the last 2 s, and gives way to chat cards. Profile: `handle_mode`
+  (`tag` / `fixed` / `off`), `handle_seconds`, `handle_outro`; per clip, `"handle": false`.
 - Documentation in Spanish first (`*.md`), with English versions (`*.en.md`).
 
 ## [0.4.0] — 2026-12-04

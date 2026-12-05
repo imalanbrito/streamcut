@@ -291,7 +291,8 @@ def add_clip(title: str, segs: list, keep: list[int] | None = None, sub_from: fl
              kind: str | None = None, blur_ranges: list | None = None, music_ranges: list | None = None,
              mode: str | None = None, description: str | None = None, viewer_count: bool | None = None,
              style: str | None = None, face_ranges: list | None = None, chat_cards: list | None = None,
-             bw_ranges: list | None = None, key_words: list[str] | None = None) -> dict:
+             bw_ranges: list | None = None, key_words: list[str] | None = None,
+             handle: bool | None = None) -> dict:
     """Add a clip. `segs`: [[start, end], ...] in VOD time, played in this order. `keep`: indices of
     segments not to trim (silent gameplay). `sub_from`: hide subtitles before this VOD time.
     `kind`: "compilado" for a compilation. `blur_ranges`: [[start, end], ...] VOD time to blur the game
@@ -305,7 +306,8 @@ def add_clip(title: str, segs: list, keep: list[int] | None = None, sub_from: fl
     face framing (card over the game elsewhere; without it the framing follows who is talking);
     `chat_cards` [["message", start, end], ...] VOD time, drawn chat messages (no user names) when the
     streamer reads the chat and it is part of the joke; `bw_ranges` black and white stretches (sad or
-    humiliating punchlines); `key_words` shown in the accent colour.
+    humiliating punchlines); `key_words` shown in the accent colour; `handle`: false hides the creator's
+    channel name in this clip.
     Returns the clip with its id."""
     p = _project()
     cfg = p.clips()
@@ -315,7 +317,8 @@ def add_clip(title: str, segs: list, keep: list[int] | None = None, sub_from: fl
             "description": description, "viewer_count": viewer_count, "style": style,
             "face_ranges": _seg_list(face_ranges) if face_ranges else None,
             "chat_cards": [[str(t), P.to_seconds(a), P.to_seconds(b)] for t, a, b in chat_cards] if chat_cards else None,
-            "bw_ranges": _seg_list(bw_ranges) if bw_ranges else None, "key_words": key_words}
+            "bw_ranges": _seg_list(bw_ranges) if bw_ranges else None, "key_words": key_words,
+            "handle": False if handle is False else None}
     clip = P.add_clip(cfg, title, _seg_list(segs), p.vod_duration(), **opts)
     p.save_clips(cfg)
     return clip
@@ -388,7 +391,11 @@ def plan_summary(spec: dict, assets: str | None = None) -> dict:
     format in docs/ARCHITECTURE.md, example examples/summary.example.json): saved as
     _trabajo/summary_spec.json, plan in _trabajo/summary_plan.json. `assets`: folder with the sound
     effects and inserts (memes), remembered for this project. Returns chapters with their durations,
-    the total and warnings (e.g. an insert whose real length differs from the spec)."""
+    the total and warnings (e.g. an insert whose real length differs from the spec).
+    Style "v05" (spec `style`, default: the creator's `summary_style`): the facecam as a card with the words
+    on it, no text stickers; spec fields `face_ranges` [[start, end], ...] (VOD time: the card grows for
+    reactions and punchlines), `chat_cards` [["message", start, end], ...], `bw_ranges`, `key_words`, and
+    per chapter `"viewer_count": true` (chapters about the viewer count)."""
     p = _project()
     if assets:
         p.set_assets(assets)

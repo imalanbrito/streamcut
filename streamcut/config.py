@@ -36,6 +36,8 @@ class Layout:
     game_strip: tuple = (1333, 913, 667, 267) # style v04, face layout: game band under the face (w, h, x, y)
     chat: tuple | None = None                 # the scene's chat overlay box, blurred in summaries with blur_chat
     cam_popup: tuple = (26, 570, 600)         # summary camera pop-up: x, y, width on the 1920x1080 frame
+    summary_card: tuple | None = None         # summary style v05: camera card (w, h, x, y) on the 1920x1080 frame;
+                                              # default: a 4:3 card covering the facecam (and viewer counter) box
     cam_crop_w: int = 1200                    # width of the crop used for camera-only scenes
     audio_mix_track: int = 0                  # OBS track with the full mix
     audio_mic_track: int = 3                  # OBS track with only the microphone

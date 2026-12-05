@@ -7,7 +7,9 @@ Two framings instead of the classic split/zoom/game:
     game (game_strip), split by a 4 px white line.
 A 0.15 s punch-in (scale 1.06 -> 1.0 over 9 frames) marks every change of framing. Captions show one word
 at a time with a pop-in; key words in the accent colour. Optional: chat cards (drawn, not cropped from the
-stream), the creator's channel name on a pill, black and white stretches, the scene's viewer counter.
+stream), the creator's channel name on a tag next to the facecam (v0.4.1: it pops in on the first cut to the
+face for a few seconds and again at the end; `handle_mode` "fixed" keeps the v0.4 pill all through the clip),
+black and white stretches, the scene's viewer counter.
 
 The cut is the one `vertical.render_clip` makes (refine_long_words + tighten + quantize, stage-1 pieces with
 blur already applied to the game), so frames and audio are exactly those of the classic render. This module
@@ -38,7 +40,10 @@ CAPTION_Y = {"S": 600, "Z": 1000}    # caption centre
 CARD_Y = {"S": 700, "Z": 1110}       # chat card top
 COUNTER_Y = {"S": 95, "Z": 30}
 COUNTER_SCALE = 1.6
-PILL_Y = 1560
+PILL_Y = 1560                        # handle_mode "fixed" (v0.4): pill top, whole clip
+TAG_Y = {"S": CARD[3] + CARD[1], "Z": FACE_H}    # handle_mode "tag": tag centre on the card's bottom edge / the split
+TAG_SIZE, TAG_H, TAG_BORDER, TAG_ALPHA = 32, 62, 4, 0.92
+TAG_DELAY, TAG_FIRST_Z, TAG_OUT, TAG_OUTRO, TAG_MIN_CLIP = 0.3, 8.0, 0.25, 2.0, 8.0
 POP = [0.55, 0.8, 1.04, 1.12, 1.08, 1.02, 1.0]   # pop-in scale per frame (captions, chat cards)
 PUNCH_FRAMES, PUNCH = 9, 0.06
 MAX_WORD, LAST_WORD = 0.9, 0.6
@@ -120,6 +125,54 @@ def captions(words: list) -> list:
         if text:
             out.append((w["s"], min(nxt, w["s"] + MAX_WORD), text))
     return out
+
+
+def handle_spans(modes: list, n: int, cards: list, prof: dict, clip: dict | None = None) -> list:
+    """When the channel-name tag shows: [(start, end)] in output time.
+    "tag" (default): it pops in on the first cut to the face (0.3 s in if the clip opens on the face, or on
+    the card if there is no face shot in the first 8 s), stays `handle_seconds` and leaves in 0.25 s; with
+    `handle_outro` it comes back for the last 2 s (clips of 8 s or more). If a chat card covers the entry,
+    the entry moves to when the card leaves. "fixed": the whole clip. "off", no handle, or the clip's
+    `"handle": false`: never."""
+    mode = prof.get("handle_mode") or "tag"
+    if not prof.get("handle") or mode == "off" or (clip or {}).get("handle") is False:
+        return []
+    dur = n / FPS
+    if mode == "fixed":
+        return [(0.0, dur)]
+    if mode != "tag":
+        raise ValueError(f"unknown handle_mode {mode!r} (tag, fixed or off)")
+    stay = float(prof.get("handle_seconds", 3.5)) + TAG_OUT
+    first_z = next((f for f in range(min(n, len(modes))) if modes[f] == "Z"), None)
+    if first_z is None or first_z / FPS > TAG_FIRST_Z or first_z == 0:
+        t0 = TAG_DELAY
+    else:
+        t0 = first_z / FPS
+    moved = True
+    while moved:                                   # yield to chat cards: start after the one in the way
+        moved = False
+        for _text, s, e in sorted(cards, key=lambda c: c[1]):
+            if s < t0 + stay and e > t0:
+                t0, moved = e, True
+    spans = [(t0, min(t0 + stay, dur))] if t0 < dur - 0.2 else []
+    if prof.get("handle_outro", True) and dur >= TAG_MIN_CLIP:
+        a = dur - TAG_OUTRO
+        if spans and a <= spans[-1][1]:
+            spans[-1] = (spans[-1][0], dur)
+        else:
+            spans.append((a, dur))
+    return spans
+
+
+def tag_look(t: float, span: tuple, dur: float) -> tuple:
+    """(scale, alpha) of the tag at time t inside `span`: pop in, then shrink to 0.9 and fade out over the
+    last 0.25 s (not at the very end of the clip)."""
+    s0, e0 = span
+    s, a = pop_scale(t, s0), 1.0
+    if e0 < dur - 1e-6 and e0 - t < TAG_OUT:
+        k = max(0.0, (e0 - t) / TAG_OUT)
+        s, a = min(s, 0.9 + 0.1 * k), k
+    return s, a
 
 
 def is_key(text: str, keys: set) -> bool:
@@ -228,12 +281,13 @@ class Graphics:
         self.cache[(text, key)] = self._bgra(out)
         return self.cache[(text, key)]
 
-    def chat_card(self, text: str, label: str = "CHAT"):
+    def chat_card(self, text: str, label: str = "CHAT", size: int = CARD_SIZE, width: int = 760):
         from PIL import Image, ImageDraw, ImageFilter
-        f, fl = self.font(CARD_SIZE), self.font(30)
-        lines = wrap(text, f.getlength, 760)
+        f, fl = self.font(size), self.font(30)
+        lh = round(size * 1.24)                                  # line height
+        lines = wrap(text, f.getlength, width)
         w = int(max(f.getlength(ln) for ln in lines) + 80)
-        h = int(70 + 62 * len(lines) + 30)
+        h = int(70 + lh * len(lines) + 30)
         im = Image.new("RGBA", (w + 40, h + 60), (0, 0, 0, 0))
         sh = Image.new("L", im.size, 0)
         ImageDraw.Draw(sh).rounded_rectangle((20, 38, 20 + w, 38 + h), radius=36, fill=140)
@@ -244,24 +298,31 @@ class Graphics:
         d.rounded_rectangle((44, 10, 194, 62), radius=26, fill=self.accent + (255,))
         d.text((119, 36), label, font=fl, fill=(20, 20, 20, 255), anchor="mm")
         for k, ln in enumerate(lines):
-            d.text((60, 92 + 62 * k), ln, font=f, fill=(20, 20, 20, 255), anchor="lm")
+            d.text((60, 92 + lh * k), ln, font=f, fill=(20, 20, 20, 255), anchor="lm")
         return self._bgra(im)
 
-    def pill(self, text: str):
+    def pill(self, text: str, size: int = PILL_SIZE, h: int = 86, border: int = 6):
+        """The channel name on a pill with a speech-bubble glyph (v0.4: 44 px text, 86 px high; the tag of
+        v0.4.1: 32 px, 62 px high, 4 px border)."""
         from PIL import Image, ImageDraw
-        f = self.font(PILL_SIZE)
-        w, h = int(f.getlength(text) + 150), 86
+        k = h / 86
+        f = self.font(size)
+        gx = lambda v: int(round(v * k))                                          # glyph scaled with the pill
+        w = int(f.getlength(text) + gx(150))
         c = self.handle_color + (255,)
         im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         d = ImageDraw.Draw(im)
-        d.rounded_rectangle((0, 0, w - 1, h - 1), radius=43, fill=(255, 255, 255, 255))
-        d.rounded_rectangle((6, 6, w - 7, h - 7), radius=37, fill=c)
-        d.rounded_rectangle((26, 20, 72, 58), radius=8, fill=(255, 255, 255, 255))         # speech-bubble glyph
-        d.polygon([(34, 56), (34, 70), (48, 56)], fill=(255, 255, 255, 255))
-        d.rectangle((40, 30, 45, 45), fill=c)
-        d.rectangle((53, 30, 58, 45), fill=c)
-        d.text((92, h / 2), text, font=f, fill=(255, 255, 255, 255), anchor="lm")
+        d.rounded_rectangle((0, 0, w - 1, h - 1), radius=h // 2, fill=(255, 255, 255, 255))
+        d.rounded_rectangle((border, border, w - 1 - border, h - 1 - border), radius=h // 2 - border, fill=c)
+        d.rounded_rectangle((gx(26), gx(20), gx(72), gx(58)), radius=gx(8), fill=(255, 255, 255, 255))   # bubble
+        d.polygon([(gx(34), gx(56)), (gx(34), gx(70)), (gx(48), gx(56))], fill=(255, 255, 255, 255))
+        d.rectangle((gx(40), gx(30), gx(45), gx(45)), fill=c)
+        d.rectangle((gx(53), gx(30), gx(58), gx(45)), fill=c)
+        d.text((gx(92), h / 2), text, font=f, fill=(255, 255, 255, 255), anchor="lm")
         return self._bgra(im)
+
+    def tag(self, text: str):
+        return self.pill(text, TAG_SIZE, TAG_H, TAG_BORDER)
 
 
 def rounded_mask(w: int, h: int, r: int) -> np.ndarray:
@@ -271,14 +332,14 @@ def rounded_mask(w: int, h: int, r: int) -> np.ndarray:
     return np.array(m)[..., None] / 255.0
 
 
-def blend(dst: np.ndarray, rgba: np.ndarray, x: int, y: int) -> None:
+def blend(dst: np.ndarray, rgba: np.ndarray, x: int, y: int, alpha: float = 1.0) -> None:
     h, w = rgba.shape[:2]
     x0, y0 = max(x, 0), max(y, 0)
     x1, y1 = min(x + w, dst.shape[1]), min(y + h, dst.shape[0])
     if x1 <= x0 or y1 <= y0:
         return
     s = rgba[y0 - y:y1 - y, x0 - x:x1 - x]
-    a = s[..., 3:4] / 255.0
+    a = s[..., 3:4] / 255.0 * alpha
     dst[y0:y1, x0:x1] = (dst[y0:y1, x0:x1] * (1 - a) + s[..., :3] * a).astype(np.uint8)
 
 
@@ -307,14 +368,14 @@ def _frames(list_path: str, vf: str, w: int, h: int):
         p.wait()
 
 
-def track_face(list_path: str, cam: tuple, n: int, bounds: list) -> tuple:
-    """Per-frame face centre (x, y) inside the cam box (frame pixels): YuNet at 10 fps on the cam box
-    scaled x2, interpolated to 60 fps and smoothed inside each cut."""
+def track_face(list_path: str, cam: tuple, n: int, bounds: list, sigma_s: float = 0.23) -> tuple:
+    """Per-frame face centre (x, y) and height inside the cam box (frame pixels): YuNet at 10 fps on the
+    cam box scaled x2, interpolated to 60 fps and smoothed inside each cut. Returns (fx, fy, fh, found)."""
     from .faces import FaceDetector, smooth_track
     x, y, w, h = cam[2], cam[3], cam[0], cam[1]
     W2, H2 = int(w) // 2 * 4, int(h) // 2 * 4
     det = FaceDetector()
-    ts, xs, ys = [], [], []
+    ts, xs, ys, hs = [], [], [], []
     vf = f"fps=10,scale={SRC_W}:{SRC_H},crop={int(w)}:{int(h)}:{int(x)}:{int(y)},scale={W2}:{H2}"
     for k, fr in enumerate(_frames(list_path, vf, W2, H2)):
         f = det.detect(np.ascontiguousarray(fr))
@@ -322,9 +383,11 @@ def track_face(list_path: str, cam: tuple, n: int, bounds: list) -> tuple:
             ts.append(k / 10)
             xs.append(f[0] * w / W2)
             ys.append(f[1] * h / H2)
-    fx = smooth_track(ts, xs, n, bounds, default=w / 2)
-    fy = smooth_track(ts, ys, n, bounds, default=h * 0.45)
-    return fx, fy, len(ts)
+            hs.append(f[3] * h / H2)
+    fx = smooth_track(ts, xs, n, bounds, sigma_s=sigma_s, default=w / 2)
+    fy = smooth_track(ts, ys, n, bounds, sigma_s=sigma_s, default=h * 0.45)
+    fh = smooth_track(ts, hs, n, bounds, sigma_s=sigma_s, default=h * 0.45)
+    return fx, fy, fh, len(ts)
 
 
 def render(list_path: str, segs: list, words_out: list, clip: dict, layout: Layout, prof: dict,
@@ -348,14 +411,18 @@ def render(list_path: str, segs: list, words_out: list, clip: dict, layout: Layo
     bw = spans_out(segs, clip.get("bw_ranges") or [])
     keys = {str(k).lower() for k in list(prof.get("key_words") or []) + list(clip.get("key_words") or [])}
     caps = captions(words_out)
-    fx, fy, found = track_face(list_path, B["cam"], n, bounds)
+    fx, fy, _fh, found = track_face(list_path, B["cam"], n, bounds)
     if not found:
         print(f"warning: clip {clip.get('id')}: no face found in the camera box; framing on its centre",
               file=sys.stderr)
 
     g = Graphics(layout.font, prof.get("accent_color") or (255, 214, 0), prof.get("handle_color") or (145, 70, 255))
     card_imgs = [(s, e, g.chat_card(t)) for t, s, e in cards]
-    pill = g.pill(prof["handle"]) if prof.get("handle") else None
+    handle_mode = prof.get("handle_mode") or "tag"
+    handle = handle_spans(modes, n, cards, prof, clip)
+    pill = None
+    if handle:
+        pill = g.pill(prof["handle"]) if handle_mode == "fixed" else g.tag(prof["handle"])
     cmask = rounded_mask(CARD[0], CARD[1], CARD[4])
     vbox = B["viewers"] if clip.get("viewer_count") else None
     if clip.get("viewer_count") and not vbox:
@@ -432,8 +499,14 @@ def render(list_path: str, segs: list, words_out: list, clip: dict, layout: Layo
             big = cv2.resize(cv, None, fx=s, fy=s)
             oy, ox = (big.shape[0] - HO) // 2, (big.shape[1] - WO) // 2
             cv = np.ascontiguousarray(big[oy:oy + HO, ox:ox + WO])
-        if pill is not None:
+        if pill is not None and handle_mode == "fixed":
             blend(cv, pill, (WO - pill.shape[1]) // 2, PILL_Y)
+        elif pill is not None and not any(s0 <= t < e0 for _x, s0, e0 in cards):
+            span = next((sp for sp in handle if sp[0] <= t < sp[1]), None)
+            if span:
+                sc, al = tag_look(t, span, dur)
+                im = scaled(pill, sc)
+                blend(cv, im, (WO - im.shape[1]) // 2, int(TAG_Y[mode] - im.shape[0] / 2), TAG_ALPHA * al)
         for s0, e0, img in card_imgs:
             if s0 <= t < e0:
                 im = scaled(img, pop_scale(t, s0, e0))
