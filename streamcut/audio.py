@@ -64,3 +64,57 @@ def exact_length(dur: float) -> str:
     """Pad with silence then cut, so the audio lasts exactly `dur` (the AAC encoder and loudnorm can
     otherwise end it a frame early). Never `-shortest` (rule 4)."""
     return f"apad,atrim=duration={dur:.6f}"
+
+
+def _norm(text: str) -> str:
+    import re
+    import unicodedata
+    t = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", " ", t).strip()
+
+
+SFX_EXT = (".wav", ".mp3", ".m4a", ".aac", ".ogg", ".flac")
+
+
+def find_sfx(name: str, dirs) -> str:
+    """Path of the sound effect `name`: `name.*` or `sfx_name.*` in the first folder that has it, else the
+    one file whose name contains all the words of `name` (case, accents and punctuation ignored), so a
+    creator's folder of downloaded effects ("Vine boom sound effect.mp3") works as it is: "vine boom"."""
+    import glob
+    import os
+    dirs = [os.path.expanduser(d) for d in dirs if d]
+    for d in dirs:
+        hits = sorted(glob.glob(os.path.join(d, f"{name}.*")) + glob.glob(os.path.join(d, f"sfx_{name}.*")))
+        hits = [h for h in hits if h.lower().endswith(SFX_EXT)]
+        if hits:
+            return hits[0]
+    words = _norm(name).split()
+    for d in dirs:
+        if not os.path.isdir(d):
+            continue
+        files = [f for f in sorted(os.listdir(d)) if f.lower().endswith(SFX_EXT)]
+        hits = [f for f in files if all(w in _norm(os.path.splitext(f)[0]).split() for w in words)]
+        if len(hits) == 1:
+            return os.path.join(d, hits[0])
+        if len(hits) > 1:
+            raise ValueError(f"sound effect '{name}' is ambiguous in {d}: {hits}")
+    raise FileNotFoundError(f"sound effect '{name}' not found in {dirs}")
+
+
+def sfx_mix(main: str, events, first_input: int) -> tuple:
+    """Filtergraph lines mixing sound effects over the stream labelled `main`.
+    `events`: [(t, vol, trim)] in output time, one per extra input starting at `first_input`.
+    Returns (lines, label of the mixed stream)."""
+    lines, labels = [], [f"[{main}]"]
+    for k, (t, vol, trim) in enumerate(events):
+        chain = FLT
+        if trim:
+            chain += f",atrim=duration={trim},afade=t=out:st={max(trim - 0.35, 0):.2f}:d=0.35"
+        ms = int(max(t, 0) * 1000)
+        chain += f",volume={vol},adelay={ms}|{ms}"
+        lines.append(f"[{first_input + k}:a]{chain}[fx{k}]")
+        labels.append(f"[fx{k}]")
+    if not events:
+        return lines, main
+    lines.append("".join(labels) + f"amix=inputs={len(labels)}:duration=first:normalize=0,alimiter=limit=0.95[mixfx]")
+    return lines, "mixfx"

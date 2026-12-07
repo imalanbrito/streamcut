@@ -77,11 +77,14 @@ def build(spec: dict, words: list, font: str = "Poppins", insert_durs: dict | No
     blur = [[float(a), float(b)] for a, b in spec.get("blur", spec.get("BLUR", []))]   # VOD time
     music = [[float(a), float(b)] for a, b in spec.get("music", [])]                   # VOD time
     plan = {"T": T, "LEAD": LEAD, "inserts": inserts, "blur": blur, "music": music,
-            "blur_chat": bool(spec.get("blur_chat")), "style": style, "chapters": []}
+            "blur_chat": bool(spec.get("blur_chat")),
+            "chat_blur_ranges": _vod_list(spec.get("chat_blur_ranges")),
+            "style": style, "chapters": []}
     if v05:
         plan.update({"face_ranges": _vod_list(spec.get("face_ranges")), "bw_ranges": _vod_list(spec.get("bw_ranges")),
                      "chat_cards": [[str(t), float(a), float(b)] for t, a, b in spec.get("chat_cards") or []],
-                     "key_words": list(spec.get("key_words") or [])})
+                     "key_words": list(spec.get("key_words") or []),
+                     "chapter_titles": spec.get("chapter_titles")})       # None: the creator's summary_titles
         dropped = sorted({e["kind"] for e in spec.get("effects", []) if e["kind"] in ("sticker", "card", "cam")})
         if dropped:
             print(f"warning: summary style v05 ignores {', '.join(dropped)} effects (no text stickers; the camera "

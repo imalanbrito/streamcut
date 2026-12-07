@@ -71,6 +71,9 @@ Los tiempos son segundos del VOD o `"h:mm:ss"`. Las operaciones largas devuelven
 `job_status`. Las instrucciones del servidor incluyen el flujo de trabajo y el criterio editorial de
 los clips.
 
+Para v04, `add_clip` y `update_clip` aceptan `caption_mode` (`face` o `fixed`), que prevalece sobre el perfil del creador.
+En el spec del resumen, `chat_blur_ranges` recibe pares de segundos del VOD y desenfoca el recuadro de chat de OBS durante esos intervalos. `blur_chat: true` abarca todo el resumen. `chapter_titles` controla los títulos de v05 por encima del ajuste del perfil.
+
 ## Ejemplo de sesión
 
 > El stream de hoy está en `~/Videos/VODs/2026-11-23 15-00-00.mp4`. Transcríbelo y propón 5 clips;

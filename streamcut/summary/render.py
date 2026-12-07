@@ -24,21 +24,27 @@ from ..verify import verify
 
 
 def _sfx_path(assets: str, name: str) -> str:
-    hits = sorted(glob.glob(os.path.join(assets, f"{name}.*")) + glob.glob(os.path.join(assets, f"sfx_{name}.*")))
-    if not hits:
-        raise FileNotFoundError(f"sound effect '{name}' not found in {assets}")
-    return hits[0]
+    """The project's assets folder first, then the creator's `sfx_dir` (see audio.find_sfx)."""
+    from .. import creator
+    from ..audio import find_sfx
+    try:
+        sfx_dir = creator.load().get("sfx_dir")
+    except Exception:
+        sfx_dir = None
+    return find_sfx(name, [assets, sfx_dir])
 
 
-def chat_blur_filter(layout: Layout, strength: str, width: int = 1920) -> str:
-    """Filter chain that blurs the scene's chat overlay (layout.chat, canvas box) in a `width`-wide frame
-    for the whole piece: chat users' names stay readable in a 1080p summary otherwise."""
+def chat_blur_filter(layout: Layout, strength: str, width: int = 1920, windows=None) -> str:
+    """Filter chain that blurs the scene's chat overlay (layout.chat, canvas box) in a `width`-wide frame:
+    for the whole piece, or only during `windows` (piece-local time) when given. Chat users' names stay
+    readable in a 1080p summary otherwise."""
     if not layout.chat:
         return ""
     k = width / CANVAS_W
     w, h, x, y = (int(round(v * k)) for v in layout.chat)
     w, h = w // 2 * 2, h // 2 * 2
-    return (f"split[chm][chb];[chb]crop={w}:{h}:{x}:{y},boxblur={strength}[chc];[chm][chc]overlay={x}:{y}")
+    enable = (":enable='" + "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in windows) + "'") if windows else ""
+    return (f"split[chm][chb];[chb]crop={w}:{h}:{x}:{y},boxblur={strength}[chc];[chm][chc]overlay={x}:{y}{enable}")
 
 
 def cut(plan: dict, src: str, work: str, cid: str, layout: Layout, assets: str = ".") -> None:
@@ -48,8 +54,10 @@ def cut(plan: dict, src: str, work: str, cid: str, layout: Layout, assets: str =
     LEAD = plan["LEAD"]
     blur = plan.get("blur", [])
     chat_blur = chat_blur_filter(layout, layout.blur_summary) if plan.get("blur_chat") else ""
-    if plan.get("blur_chat") and not chat_blur:
-        print("warning: blur_chat asked but this OBS profile has no `chat` box; not blurred", file=sys.stderr)
+    chat_ranges = plan.get("chat_blur_ranges", [])          # VOD time; only used without blur_chat
+    if (plan.get("blur_chat") or chat_ranges) and not layout.chat:
+        print("warning: chat blur requested but this OBS profile has no `chat` box; chat stays visible",
+              file=sys.stderr)
     music = plan.get("music", [])
 
     def audio_args(a, b, plain_af, first=True, last=True):
@@ -59,7 +67,11 @@ def cut(plan: dict, src: str, work: str, cid: str, layout: Layout, assets: str =
             return ["-map", f"0:a:{layout.audio_mix_track}", "-af", plain_af]
         return piece_audio(win, b - a, layout.audio_mix_track, layout.audio_game_track, layout.audio_mic_track,
                            layout.music_duck_db, first, last)
-    keep_box = pad_box(layout.cam_at(1920, 1080), round(layout.blur_pad * 1920 / CANVAS_W), 1920, 1080)
+    keep_box = [pad_box(layout.cam_at(1920, 1080), round(layout.blur_pad * 1920 / CANVAS_W), 1920, 1080)]
+    if layout.viewer_count:                     # the viewer counter stays readable under the blur
+        k = 1920 / CANVAS_W
+        vw, vh, vx, vy = layout.viewer_count
+        keep_box.append(pad_box((int(vw * k) // 2 * 2, int(vh * k) // 2 * 2, int(vx * k), int(vy * k)), 4, 1920, 1080))
     for i, it in enumerate(c["items"]):
         lst = []
         if it["kind"] == "insert":
@@ -81,8 +93,12 @@ def cut(plan: dict, src: str, work: str, cid: str, layout: Layout, assets: str =
                 nf = n_frames(b - a)                     # whole frames: video and audio end together
                 pd = f"{nf / FPS:.6f}"
                 censor = blur_filter(piece_windows(a, b, blur), b - a, keep_box, layout.blur_summary)
+                cb = chat_blur
+                if not cb and chat_ranges:
+                    cwin = piece_windows(a, b, chat_ranges)
+                    cb = chat_blur_filter(layout, layout.blur_summary, windows=cwin) if cwin else ""
                 vf = (f"setpts=PTS-STARTPTS,scale=1920:1080:flags=lanczos,fps={FPS},trim=end_frame={nf}"
-                      + ("," + censor if censor else "") + ("," + chat_blur if chat_blur else ""))
+                      + ("," + censor if censor else "") + ("," + cb if cb else ""))
                 af = (f"aformat=sample_fmts=s16:sample_rates=48000:channel_layouts=stereo,"
                       f"afade=t=in:d=0.02,afade=t=out:st={max(nf / FPS - 0.03, 0):.3f}:d=0.03")
                 ffmpeg("-ss", f"{a:.6f}", "-t", pd, "-i", src, "-map", "0:v:0",

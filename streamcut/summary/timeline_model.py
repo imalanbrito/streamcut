@@ -236,6 +236,9 @@ def build(plan: dict, spec: dict, words: list, sfx_resolver=None, fps: int = FPS
     for key, label in (("blur", L["censor"]), ("music", L["music"])):
         for off, dur in vod_spans(tl.pieces, plan.get(key) or spec.get(key) or [], fps):
             tl.markers.append(Marker(off, dur, label, "todo", nxt()))
+    if not plan.get("blur_chat"):
+        for off, dur in vod_spans(tl.pieces, plan.get("chat_blur_ranges") or [], fps):
+            tl.markers.append(Marker(off, dur, L["chat"], "todo", nxt()))
     if plan.get("style") == "v05":         # the camera card, chat cards and black and white, as to-do markers
         for key, label in (("face_ranges", L["cam"]), ("bw_ranges", L["bw"])):
             for off, dur in vod_spans(tl.pieces, plan.get(key) or [], fps):

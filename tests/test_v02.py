@@ -48,6 +48,9 @@ def test_blur_filter_full_and_partial():
     part = blur_filter([[1, 2], [3.5, 4]], 5, (382, 300, 48, 650), "40:4")
     assert "enable='between(t,1.000,2.000)+between(t,3.500,4.000)'" in part
     assert part.startswith("setpts=PTS-STARTPTS,split=3")
+    two = blur_filter([[1, 2]], 5, [(382, 300, 48, 650), (120, 60, 30, 980)], "40:4")
+    assert two.startswith("setpts=PTS-STARTPTS,split=4[bo][bm][bk0][bk1]")
+    assert "crop=120:60:30:980" in two and "overlay=30:980[bb]" in two
 
 
 def test_summary_plan_carries_blur():

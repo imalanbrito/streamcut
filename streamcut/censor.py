@@ -53,14 +53,30 @@ def pad_box(box, pad: int, frame_w: int, frame_h: int) -> tuple:
 
 def blur_filter(windows, dur: float, keep_box, strength: str) -> str:
     """ffmpeg filter fragment (single input -> single output) that blurs the frame except
-    `keep_box` (w, h, x, y) during `windows` (piece-local time). Empty string if no window."""
+    `keep_box` (w, h, x, y), or a list of such boxes, during `windows` (piece-local time).
+    Empty string if no window."""
     if not windows:
         return ""
-    w, h, x, y = keep_box
-    sharp = f"[bc][kc]overlay={x}:{y}"
+    boxes = [tuple(keep_box)] if isinstance(keep_box[0], (int, float)) else [tuple(b) for b in keep_box]
+    n = len(boxes)
+    if n == 1:
+        crops, sharp = "[bk]", ""
+        w, h, x, y = boxes[0]
+        sharp = f"[bk]crop={w}:{h}:{x}:{y}[kc];[bc][kc]overlay={x}:{y}"
+    else:
+        crops = "".join(f"[bk{i}]" for i in range(n))
+        parts, cur = [], "[bc]"
+        for i, (w, h, x, y) in enumerate(boxes):
+            parts.append(f"[bk{i}]crop={w}:{h}:{x}:{y}[kc{i}]")
+        for i, (w, h, x, y) in enumerate(boxes):
+            nxt = "" if i == n - 1 else f"[bs{i}]"
+            parts.append(f"{cur}[kc{i}]overlay={x}:{y}{nxt}")
+            cur = f"[bs{i}]"
+        sharp = ";".join(parts)
     full = len(windows) == 1 and windows[0][0] <= 0.001 and windows[0][1] >= dur - 0.001
     if full:
-        return f"split[bm][bk];[bm]boxblur={strength}[bc];[bk]crop={w}:{h}:{x}:{y}[kc];{sharp}"
+        head = "split" if n == 1 else f"split={1 + n}"
+        return f"{head}[bm]{crops};[bm]boxblur={strength}[bc];{sharp}"
     enable = "+".join(f"between(t,{s:.3f},{e:.3f})" for s, e in windows)
-    return (f"setpts=PTS-STARTPTS,split=3[bo][bm][bk];[bm]boxblur={strength}[bc];"
-            f"[bk]crop={w}:{h}:{x}:{y}[kc];{sharp}[bb];[bo][bb]overlay=0:0:enable='{enable}'")
+    return (f"setpts=PTS-STARTPTS,split={2 + n}[bo][bm]{crops};[bm]boxblur={strength}[bc];"
+            f"{sharp}[bb];[bo][bb]overlay=0:0:enable='{enable}'")

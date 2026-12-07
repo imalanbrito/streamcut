@@ -135,6 +135,8 @@ Two framings instead of split/zoom/game: **card** (the game fills the frame, the
 card) and **face** (the face, tracked, fills the top 60 %, a band of game below). Captions show one word at a
 time. Extra clip fields:
 
+- `caption_mode`: `face` follows the tracked face within the card or face area, and `fixed` keeps the word
+  in a fixed position. Set it per clip when overriding the creator profile.
 - `face_ranges`: VOD ranges in face framing (card everywhere else). Put the face where the reaction or the
   talking is the point; leave the card when what happens in the game is the joke. Without it the framing
   follows who is talking, with `keep` pieces and chat cards on the card.
@@ -187,7 +189,8 @@ Instead: `face_ranges` (VOD time) where the card grows — punchlines, reactions
 is blurred; `chat_cards` when the streamer reads a chat message that is part of the joke (never the user name);
 `bw_ranges` for a sad or humiliating punchline; `key_words`; and `"viewer_count": true` on chapters about the
 viewer count. Sound effects stay. Use `blur_chat` only when chat names on screen are a problem for this creator
-(check their `editorial_notes`).
+(check their `editorial_notes`). Use `chat_blur_ranges` for specific VOD ranges when chat is visible elsewhere.
+`chapter_titles` overrides the creator's `summary_titles` setting for the summary.
 
 ## If something in streamcut was fixed meanwhile
 

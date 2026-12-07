@@ -69,6 +69,9 @@ claude mcp add streamcut --env PATH="/opt/homebrew/opt/ffmpeg-full/bin:/opt/home
 Times are VOD seconds or `"h:mm:ss"`. Long operations return a `job_id`; poll `job_status`.
 The server instructions carry the workflow and the editorial criteria for clips.
 
+For v04, `add_clip` and `update_clip` accept `caption_mode` (`face` or `fixed`), which overrides the creator profile.
+In a summary spec, `chat_blur_ranges` takes pairs of VOD seconds and blurs the OBS chat box during those ranges. `blur_chat: true` covers the entire summary. `chapter_titles` overrides the creator's title setting for v05.
+
 ## Example session
 
 > Today's stream is `~/Videos/VODs/2026-11-23 15-00-00.mp4`. Transcribe it and propose 5 clips;

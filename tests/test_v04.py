@@ -148,10 +148,14 @@ def test_blur_chat_filter_plan_and_marker():
     tl = tm.build(plan, {"effects": []}, [], lambda n: (_ for _ in ()).throw(FileNotFoundError(n)), lang="en")
     assert any(m.text.startswith("BLUR CHAT") for m in tl.markers)
     assert build({"chapters": [{"title": "A", "ranges": [[1, 3, "keep"]]}]}, [])["blur_chat"] is False
+    timed = build({"chat_blur_ranges": [[1.5, 2]], "chapters": [{"title": "A", "ranges": [[1, 3, "keep"]]}]}, [])
+    tl = tm.build(timed, {}, [], lambda n: (_ for _ in ()).throw(FileNotFoundError(n)), lang="en")
+    assert [(m.offset, m.dur) for m in tl.markers if m.text.startswith("BLUR CHAT")] == [(30, 30)]
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
-def test_summary_piece_with_blurred_chat_keeps_its_frames(tmp_path):
+@pytest.mark.parametrize("blur_chat", [True, False])
+def test_summary_piece_with_blurred_chat_keeps_its_frames(tmp_path, blur_chat):
     from streamcut.config import Layout
     from streamcut.summary.render import cut
     from streamcut.timeline import n_frames, quantize
@@ -160,10 +164,48 @@ def test_summary_piece_with_blurred_chat_keeps_its_frames(tmp_path):
                     "-f", "lavfi", "-i", "sine=frequency=300:sample_rate=48000:duration=5", "-map", "0:v",
                     "-map", "1:a", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", vod], check=True)
     segs = quantize([[1.013, 3.4]])
-    plan = {"LEAD": 0.35, "T": 0.4, "blur": [[2.0, 2.5]], "blur_chat": True, "inserts": {},
+    plan = {"LEAD": 0.35, "T": 0.4, "blur": [[2.0, 2.5]], "blur_chat": blur_chat, "inserts": {},
+            "chat_blur_ranges": [[1.5, 2.2]],
             "chapters": [{"id": "01", "items": [{"kind": "vod", "segs": segs, "trans": None, "lead": False}]}]}
-    cut(plan, vod, str(tmp_path), "01", Layout(chat=(693, 651, 0, 0)))
+    cut(plan, vod, str(tmp_path), "01", Layout(chat=(693, 651, 0, 0), viewer_count=(160, 80, 2000, 100)))
     n = int(subprocess.check_output(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
                                      "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0",
                                      str(tmp_path / "ch01" / "i00_000.mkv")]).decode())
     assert n == n_frames(segs[0][1] - segs[0][0])
+
+
+def test_caption_follows_the_face():
+    import streamcut.style_v04 as V
+    # card (S): the word goes under the face and stays inside the card, clear of the tag at the bottom
+    face, box = V.face_on_screen("S", 500, 200, 120, 560, 420)
+    assert box == (V.CARD[0], V.CARD[1], V.CARD[2], V.CARD[3])
+    x, y = V.word_on_face(box, face, (300, 120), bottom=40)
+    assert V.CARD[2] + 20 <= x and x + 300 <= V.CARD[2] + V.CARD[0] - 20
+    assert y + 120 <= V.CARD[3] + V.CARD[1] - 40 and y + 60 > face[1]
+    # the word moves with the head
+    face2, _ = V.face_on_screen("S", 200, 200, 120, 560, 420)
+    assert V.word_on_face(box, face2, (300, 120))[0] < x
+    # face (Z): inside the face area; punch-in scales around the centre
+    face, box = V.face_on_screen("Z", 280, 180, 140, 560, 420)
+    assert box == (V.WO, V.FACE_H, 0, 0)
+    x1, y1 = V.word_on_face(box, face, (300, 120))
+    x2, y2 = V.word_on_face(box, face, (300, 120), punch=1.06)
+    assert y1 + 120 <= V.FACE_H and (x2, y2) != (x1, y1)
+    x, _ = V.word_on_face(box, (0, 180, 140), (300, 120), punch=1.06)
+    assert x >= 0
+
+
+def test_sfx_events_and_lookup(tmp_path):
+    from streamcut.audio import find_sfx
+    from streamcut.style_v04 import sfx_events
+    for f in ("Vine boom sound effect.mp3", "Pop sound effect _ No copyright.mp3", "sfx_coin.wav"):
+        (tmp_path / f).write_bytes(b"")
+    assert find_sfx("vine boom", [tmp_path]).endswith("Vine boom sound effect.mp3")
+    assert find_sfx("coin", [tmp_path]).endswith("sfx_coin.wav")
+    segs = [[100, 110], [200, 205]]
+    clip = {"sfx": [{"t": 105, "name": "bonk"}, {"t": 199.6, "name": "vine boom", "vol": 0.3},
+                    {"t": 300, "name": "gone"}]}
+    ev = sfx_events(segs, clip, {"handle": "me", "handle_sfx": "pop"}, [(0.3, 3.8), (13, 15)])
+    assert ev == [(0.3, "pop", 0.5, None), (5.0, "bonk", 0.4, None), (10.0, "vine boom", 0.3, None),
+                  (13, "pop", 0.5, None)]
+    assert sfx_events(segs, {}, {"handle": "me", "handle_sfx": "pop", "handle_mode": "fixed"}, [(0, 15)]) == []

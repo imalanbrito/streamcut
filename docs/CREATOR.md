@@ -26,6 +26,10 @@ en `~/.streamcut/creator.json` (o en el archivo que indique `$STREAMCUT_CREATOR`
 | `handle_color`, `accent_color` | Colores del v04 (RGB): la pastilla; palabras clave y tarjetas de chat | morado / amarillo |
 | `key_words` | Palabras que siempre salen en el color de acento en los subtítulos v04 / v05 | `[]` |
 | `summary_style` | Estilo del resumen horizontal: `classic` (subtítulos karaoke, stickers) o `v05` (tarjeta de cámara con las palabras, tarjetas de chat, títulos de capítulo; sin stickers) | `classic` |
+| `summary_titles` | Resumen v05: número y título al inicio de cada capítulo (el spec puede cambiarlo con `chapter_titles`) | `true` |
+| `caption_mode` | Clips v04: `face` (la palabra en el pecho, siguiendo la cabeza, dentro de la tarjeta o del área de la cara) o `fixed` (posición fija, como v0.4) | `face` |
+| `sfx_dir` | Carpeta con tus efectos de sonido (los clips y el resumen los buscan ahí por las palabras del nombre: `vine boom` → "Vine boom sound effect.mp3") | — |
+| `handle_sfx` / `handle_sfx_vol` | Efecto cuando aparece el gafete del canal (p. ej. `pop`) y su volumen | — / `0.5` |
 
 ```bash
 streamcut creator                                  # muéstralo (y lo que todavía falta)

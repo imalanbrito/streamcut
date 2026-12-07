@@ -24,7 +24,7 @@ import sys
 
 import numpy as np
 
-from .audio import exact_length, loudnorm
+from .audio import exact_length, find_sfx, loudnorm, sfx_mix
 from .censor import output_ranges
 from .config import CANVAS_W, Layout
 from .media import ffmpeg
@@ -36,7 +36,8 @@ K = SRC_W / CANVAS_W                 # canvas (2560x1440) -> frame coordinates
 
 CARD = (1000, 640, 40, 70, 44)       # w, h, x, y, radius
 FACE_H, STRIP_H = 1180, 740
-CAPTION_Y = {"S": 600, "Z": 1000}    # caption centre
+CAPTION_Y = {"S": 600, "Z": 1000}    # caption centre (caption_mode "fixed")
+WORD_BELOW = 0.95                    # caption_mode "face": word centre this many face heights below the face centre
 CARD_Y = {"S": 700, "Z": 1110}       # chat card top
 COUNTER_Y = {"S": 95, "Z": 30}
 COUNTER_SCALE = 1.6
@@ -112,6 +113,58 @@ def punch_scale(modes: list, f: int) -> float:
         if modes[j] != modes[j - 1]:
             return 1.0 + PUNCH * (1 - d / PUNCH_FRAMES)
     return 1.0
+
+
+def face_on_screen(mode: str, fx: float, fy: float, fh: float, cam_w: float, cam_h: float) -> tuple:
+    """(x, y, height) of the tracked face in the output frame, and the box it is shown in (w, h, x, y):
+    the card (S) or the face area (Z). fx, fy, fh are in cam-box pixels."""
+    if mode == "S":
+        x0, y0, w, h = card_window(fy, cam_w, cam_h, CARD[0] / CARD[1])
+        box = (CARD[0], CARD[1], CARD[2], CARD[3])
+    else:
+        x0, y0, w, h = face_window(fx, fy, cam_w, cam_h, WO, FACE_H)
+        box = (WO, FACE_H, 0, 0)
+    bw, bh, bx, by = box
+    return (bx + (fx - x0) / w * bw, by + (fy - y0) / h * bh, fh / h * bh), box
+
+
+def word_on_face(box: tuple, face: tuple, size: tuple, punch: float = 1.0, bottom: int = 8) -> tuple:
+    """Top-left of a word image of `size` (w, h) on the chest: under the face (WORD_BELOW face heights below
+    its centre), following it, kept inside `box` (w, h, x, y) with `bottom` px free at the bottom. `punch`:
+    the frame's punch-in scale around the centre of the output."""
+    bw, bh, bx, by = box
+    fx, fy, fh = face
+    w, h = size
+    px = min(max(fx, bx + 20 + w / 2), bx + bw - 20 - w / 2)
+    py = min(max(fy + WORD_BELOW * fh, by + h / 2 + 10), by + bh - h / 2 - bottom)
+    if punch != 1.0:
+        px, py = WO / 2 + (px - WO / 2) * punch, HO / 2 + (py - HO / 2) * punch
+        px = min(max(px, w / 2), WO - w / 2)
+        py = min(max(py, h / 2), HO - h / 2)
+    return int(px - w / 2), int(py - h / 2)
+
+
+def sfx_events(segs: list, clip: dict, prof: dict, handle: list) -> list:
+    """Sound effects of a clip in output time: [(t, name, vol, trim)]. The clip's `sfx`
+    ([{"t": VOD time, "name": ..., "vol": 0.4, "trim": None}, ...]; an effect in a removed pause snaps to the
+    next kept moment, one outside every segment is dropped) plus the creator's `handle_sfx` each time the
+    channel-name tag pops in (not with handle_mode "fixed")."""
+    out = []
+    for e in clip.get("sfx") or []:
+        t, off = float(e["t"]), 0.0
+        for a, b in segs:
+            if a <= t < b:
+                out.append((off + t - a, e["name"], float(e.get("vol", 0.4)), e.get("trim")))
+                break
+            if t < a and t > a - 0.75:            # just before a kept segment: snap to its start
+                out.append((off, e["name"], float(e.get("vol", 0.4)), e.get("trim")))
+                break
+            off += n_frames(b - a) / FPS
+    name = prof.get("handle_sfx")
+    if name and (prof.get("handle_mode") or "tag") == "tag":
+        for t0, _t1 in handle:
+            out.append((t0, name, float(prof.get("handle_sfx_vol", 0.5)), None))
+    return sorted(out)
 
 
 def captions(words: list) -> list:
@@ -411,7 +464,10 @@ def render(list_path: str, segs: list, words_out: list, clip: dict, layout: Layo
     bw = spans_out(segs, clip.get("bw_ranges") or [])
     keys = {str(k).lower() for k in list(prof.get("key_words") or []) + list(clip.get("key_words") or [])}
     caps = captions(words_out)
-    fx, fy, _fh, found = track_face(list_path, B["cam"], n, bounds)
+    fx, fy, fh, found = track_face(list_path, B["cam"], n, bounds)
+    cap_mode = clip.get("caption_mode") or prof.get("caption_mode") or "face"
+    if cap_mode not in ("face", "fixed"):
+        raise ValueError(f"unknown caption_mode {cap_mode!r} (face or fixed)")
     if not found:
         print(f"warning: clip {clip.get('id')}: no face found in the camera box; framing on its centre",
               file=sys.stderr)
@@ -518,20 +574,34 @@ def render(list_path: str, segs: list, words_out: list, clip: dict, layout: Layo
             s0, _e, text = caps[ci]
             img = g.word(text, is_key(text, keys))
             sc = pop_scale(t, s0)
-            if img.shape[1] * sc > 1000:
-                sc *= 1000 / (img.shape[1] * sc)
+            wmax = 1000 if cap_mode == "fixed" else (CARD[0] if mode == "S" else WO) - 60
+            if img.shape[1] * sc > wmax:
+                sc *= wmax / (img.shape[1] * sc)
             im = scaled(img, sc)
-            blend(cv, im, (WO - im.shape[1]) // 2, int(CAPTION_Y[mode] - im.shape[0] / 2))
+            if cap_mode == "fixed":
+                blend(cv, im, (WO - im.shape[1]) // 2, int(CAPTION_Y[mode] - im.shape[0] / 2))
+            else:                                    # on the chest, following the head
+                face, box = face_on_screen(mode, fx[f], fy[f], fh[f], cw, ch)
+                blend(cv, im, *word_on_face(box, face, (im.shape[1], im.shape[0]), s,
+                                            bottom=40 if mode == "S" else 50))
         enc.stdin.write(cv.tobytes())
     frames.close()
     enc.stdin.close()
     if enc.wait() != 0:
         raise RuntimeError("style v04: the video encoder failed")
 
-    # the same audio as the classic render, under the composed video
-    audio = (f"[1:a]asetpts=PTS-STARTPTS,{loudnorm()},afade=t=out:st={max(dur - 0.25, 0):.3f}:d=0.25,"
-             f"{exact_length(dur)}[aout]")
-    ffmpeg("-i", video, "-f", "concat", "-safe", "0", "-i", list_path, "-filter_complex", audio,
+    # the same audio as the classic render, under the composed video, plus the sound effects
+    events = sfx_events(segs, clip, prof, handle)
+    dirs = [prof.get("sfx_dir"), prof.get("assets")]
+    fx_inputs = []
+    for _t, name, _v, _tr in events:
+        fx_inputs += ["-i", find_sfx(name, dirs)]
+    lines = [f"[1:a]asetpts=PTS-STARTPTS,{loudnorm()}[voice]"]
+    more, lab = sfx_mix("voice", [(t, v, tr) for t, _n, v, tr in events], 2)
+    lines += more
+    lines.append(f"[{lab}]afade=t=out:st={max(dur - 0.25, 0):.3f}:d=0.25,{exact_length(dur)}[aout]")
+    audio = ";".join(lines)
+    ffmpeg("-i", video, "-f", "concat", "-safe", "0", "-i", list_path, *fx_inputs, "-filter_complex", audio,
            "-map", "0:v:0", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
            "-movflags", "+faststart", out)
     return out

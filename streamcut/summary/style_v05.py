@@ -177,7 +177,7 @@ def _paint(dst, alpha, color_or_img, x, y):
 
 def compose_item(list_path: str, segs: list, out: str, *, layout: Layout, words: list, chapter: dict,
                  item_start: float, face_ranges: list, bw_ranges: list, chat_cards: list, keys: set,
-                 prof: dict, tmp: str) -> str:
+                 prof: dict, tmp: str, titles: bool = True) -> str:
     """Compose the video of one VOD item (its cut pieces in `list_path`) in style v05 and write `out`
     (video only, whole frames). `words`: the item's words in its own output time; `item_start`: where the
     item starts in the chapter (chapter title timing)."""
@@ -201,7 +201,7 @@ def compose_item(list_path: str, segs: list, out: str, *, layout: Layout, words:
     cards = [(s, e, g.chat_card(t, size=CHAT_SIZE, width=CHAT_WRAP)) for t, s, e in V.card_spans(segs, chat_cards)]
     t0, t1 = TITLE_T
     title = None
-    if item_start < t1:
+    if titles and item_start < t1:
         title = title_image(g, chapter["id"], chapter.get("title") or "", prof.get("accent_color") or (255, 214, 0))
     vbox = None
     if chapter.get("viewer_count"):
@@ -298,10 +298,13 @@ def compose_chapter(plan: dict, work: str, cid: str, layout: Layout, prof: dict 
     c = next(x for x in plan["chapters"] if x["id"] == cid)
     d = os.path.join(work, f"ch{cid}")
     keys = {str(k).lower() for k in list(prof.get("key_words") or []) + list(plan.get("key_words") or [])}
+    titles = plan.get("chapter_titles")
+    if titles is None:
+        titles = prof.get("summary_titles", True)
     for i, it in enumerate(c["items"]):
         if it["kind"] != "vod":
             continue
         compose_item(os.path.join(d, f"i{i:02d}.txt"), it["segs"], os.path.join(d, f"i{i:02d}_v05.mkv"),
                      layout=layout, words=it.get("words") or [], chapter=c, item_start=it["out_start"],
                      face_ranges=plan.get("face_ranges") or [], bw_ranges=plan.get("bw_ranges") or [],
-                     chat_cards=plan.get("chat_cards") or [], keys=keys, prof=prof, tmp=d)
+                     chat_cards=plan.get("chat_cards") or [], keys=keys, prof=prof, tmp=d, titles=titles)

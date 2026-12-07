@@ -26,6 +26,10 @@ lives in `~/.streamcut/creator.json` (or the file named by `$STREAMCUT_CREATOR`)
 | `handle_color`, `accent_color` | v04 colours (RGB): the pill; key words and chat cards | purple / yellow |
 | `key_words` | Words always shown in the accent colour in v04 / v05 captions | `[]` |
 | `summary_style` | Horizontal summary style: `classic` (karaoke subtitles, stickers) or `v05` (camera card with the words, chat cards, chapter titles; no stickers) | `classic` |
+| `summary_titles` | Show each v05 chapter's number and title at the start. The spec can override this with `chapter_titles`. | `true` |
+| `caption_mode` | v04 clips: `face` follows the head and places the word below it, inside the card or face area. `fixed` uses the original fixed placement. | `face` |
+| `sfx_dir` | Folder with your sound effects (clips and the summary look them up by the words of the name: `vine boom` → "Vine boom sound effect.mp3") | — |
+| `handle_sfx` / `handle_sfx_vol` | Sound effect when the channel-name tag pops in (e.g. `pop`) and its volume | — / `0.5` |
 
 ```bash
 streamcut creator                                  # show it (and what is still missing)

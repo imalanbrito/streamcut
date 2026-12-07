@@ -56,7 +56,8 @@ and are rewritten), so a stream folder can be renamed (`rename_project`) and a m
   the voice stays and the music is gone; verification accepts pauses there. Summary spec: `music`.
 * `description`: text to post with the clip; written next to it as `NN - Title.txt`.
 * `style`: `"classic"` (split / punch-in / game) or `"v04"` (card over the game / tracked face, one word at a
-  time, see `streamcut/style_v04.py`); default: the creator profile's `style`. v04-only fields:
+  time, see `streamcut/style_v04.py`); default: the creator profile's `style`. The optional clip field
+  `caption_mode` overrides the creator profile with `"face"` (tracked placement) or `"fixed"`. Other v04-only fields:
   `face_ranges` (VOD ranges in face framing), `chat_cards` (`[["message", a, b], ...]`, drawn, no user names),
   `bw_ranges` (black and white), `key_words` (accent colour). Faces are tracked with YuNet (OpenCV
   `FaceDetectorYN`, model in `~/.streamcut/models/`) at 10 fps and smoothed inside each cut. The face framing
@@ -68,6 +69,9 @@ and are rewritten), so a stream folder can be renamed (`rename_project`) and a m
 * `viewer_count: true`: overlay the scene's Twitch viewer counter (profile field `viewer_count`, a box on the
   2560x1440 canvas) top right, x`viewer_count_scale` (1.75) of its 1080p size on a black@0.55 frame. It is
   cropped from the same cut pieces, so the number changes in sync, and it is blurred with the game.
+* `sfx`: `[{"t": VOD time, "name": "vine boom", "vol": 0.4, "trim": 1.5}, ...]`: sound effects mixed over the
+  clip's audio (style v04), looked up in the creator's `sfx_dir` (see `audio.find_sfx`); the creator's `handle_sfx`
+  plays each time the channel-name tag pops in.
 * `segs` are trimmed to speech automatically; indices in `keep` are left as they are (gameplay).
 * `sub_from` hides subtitles before that time (e.g. game music picked up by the mic).
 * `mode: "cam"` is for scenes where the whole frame is the camera.
@@ -93,11 +97,15 @@ and are rewritten), so a stream folder can be renamed (`rename_project`) and a m
 * `blur` (or `BLUR`): `[[a, b], ...]` in VOD time; the game is blurred, the facecam stays sharp.
 * `blur_chat: true`: blur the scene's chat overlay (OBS profile field `chat`) in the whole summary, where
   viewers' names would otherwise be readable; the editable projects get a marker per chapter.
+* `chat_blur_ranges`: `[[a, b], ...]` in VOD time: blur the chat overlay only there (e.g. where a minor's name
+  is on screen), when the chat is otherwise left visible. Under `blur`, the facecam and the viewer counter stay
+  sharp.
 * `style`: `"classic"` or `"v05"` (default: the creator profile's `summary_style`). v05
   (`streamcut/summary/style_v05.py`) composes every item before the transitions: the facecam as a rounded 4:3
   card with a white border and a soft shadow over the scene's camera (OBS profile `summary_card`, default: a
   card covering the camera and viewer counter boxes), cropped around the tracked face; one word at a time on
-  the chest, inside the card; a chapter title (number + title) at the start of each chapter. No text
+  the chest, inside the card; a chapter title (number + title) at the start of each chapter, controlled by
+  the spec's `chapter_titles` or the creator profile's `summary_titles`. No text
   stickers and no camera pop-ups (`sticker`, `card`, `cam` effects are ignored with a warning); sound
   effects, zooms, blur and music work as in classic. v05 fields (VOD time): `face_ranges` (the card grows to
   900 px for reactions and punchlines), `chat_cards` (`[["message", a, b], ...]`, top right of the card),

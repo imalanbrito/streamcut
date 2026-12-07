@@ -211,7 +211,9 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out: str, layou
                                          else [[0, dur, "S"]])
         if blur:
             blocks = force_split(blocks, output_ranges(segs, blur))
-        keep_box = pad_box(layout.cam, layout.blur_pad, CANVAS_W, CANVAS_H)
+        keep_box = [pad_box(layout.cam, layout.blur_pad, CANVAS_W, CANVAS_H)]
+        if clip.get("viewer_count") and layout.viewer_count:    # the counter stays readable under the blur
+            keep_box.append(pad_box(layout.viewer_count, 6, CANVAS_W, CANVAS_H))
 
         # stage 1: exact-length pieces (camera mode: <=3.5 s pieces, each centred on the face)
         pieces = []
