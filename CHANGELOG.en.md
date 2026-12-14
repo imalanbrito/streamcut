@@ -7,6 +7,9 @@ All notable changes. Versions follow the milestones in [docs/ROADMAP.md](docs/RO
 ## [Unreleased]
 
 ### Added
+- **Warning when the OBS profile doesn't fit the VOD**: opening a new project checks that the profile's facecam
+  box follows that recording's overlay edges (12 frames, ~5 s); if not, `layout_warning` suggests a saved profile
+  that does. New tool `set_layout(name)` switches it without editing files.
 - **Storage and archive**: `streamcut storage` / `storage_status` report free space, what each stream takes by
   month and whether it is on the archive disk; `streamcut archive` / `archive_streams` copy finished streams and
   their VODs to `archive_root/<month>/…` (profile: `archive_root`, `archive_month_pattern`, `storage_warn_gb`),

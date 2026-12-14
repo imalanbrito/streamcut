@@ -436,3 +436,70 @@ def test_only_what_changed_counts_as_to_copy(disks):
     _write(str(disks["proj"] / "_trabajo" / "nuevo.json"), b"z" * 4000)
     assert ST.plan(disks["prof"], names=[STREAM])["copy_gb"] == ST.gb(4000)         # not the VOD again
     assert ST.pending(str(disks["proj"]), str(disks["month"] / "Clips" / STREAM)) == 4000
+
+
+# --- 4. warn when the OBS profile does not fit the VOD ------------------------------------------------------
+
+def _scene_frames(box=(40, 200, 140, 300), n=12, seed=3):
+    """Frames (640x360 grey) of a stream: a changing picture, and an overlay frame (white border) around a
+    facecam at `box` (x0, y0, x1, y1, analysis pixels) whose inside also changes."""
+    rng = np.random.default_rng(seed)
+    yy, xx = np.mgrid[0:360, 0:640]
+    out = []
+    for _ in range(n):
+        a, b, c = rng.uniform(40, 120), rng.uniform(-0.1, 0.1), rng.uniform(-0.1, 0.1)
+        f = np.clip(a + b * xx + c * yy, 0, 255)                              # the game: smooth, changing
+        x0, y0, x1, y1 = box
+        f[y0 - 3:y1 + 3, x0 - 3:x1 + 3] = 255                                   # the overlay's frame
+        a, b = rng.uniform(20, 200), rng.uniform(-0.3, 0.3)
+        f[y0:y1, x0:x1] = np.clip(a + b * (yy[y0:y1, x0:x1] - y0), 0, 255)      # the camera picture
+        out.append(f.astype(np.uint8))
+    return np.stack(out)
+
+
+def _canvas(box):
+    from streamcut.profile import to_canvas
+    return to_canvas(box)
+
+
+def test_profile_box_on_the_overlay_edges_fits_and_another_does_not():
+    from streamcut.profile import box_sides, fits, persistence
+    px, py = persistence(_scene_frames())
+    assert fits(box_sides(px, py, _canvas((40, 200, 140, 300))))                # the scene's facecam
+    assert fits(box_sides(px, py, _canvas((43, 203, 137, 297))))                # a few px inside its frame
+    assert not fits(box_sides(px, py, _canvas((60, 215, 125, 290))))            # a box cut out of the camera
+    assert not fits(box_sides(px, py, _canvas((400, 50, 520, 150))))            # somewhere else
+
+
+def test_check_fit_suggests_a_saved_profile_that_fits(tmp_path, monkeypatch):
+    from streamcut import profile as PR
+    monkeypatch.setattr(PR, "sample_frames", lambda src, n=12: _scene_frames())
+    good, bad = _canvas((40, 200, 140, 300)), _canvas((60, 215, 125, 290))
+    _json.dump({"cam": list(good)}, open(tmp_path / "reaction-scene.json", "w"))
+    _json.dump({"cam": list(bad)}, open(tmp_path / "usual-scene.json", "w"))
+    r = PR.check_fit("vod.mp4", Layout(cam=bad), profiles_dir=str(tmp_path))
+    assert not r["ok"] and r["matches"] == ["reaction-scene"]
+    w = PR.fit_warning("usual-scene", r)
+    assert "does not fit" in w and "set_layout('reaction-scene')" in w
+    assert PR.fit_warning("reaction-scene", PR.check_fit("vod.mp4", Layout(cam=good), profiles_dir=str(tmp_path))) is None
+    w = PR.fit_warning("usual-scene", PR.check_fit("vod.mp4", Layout(cam=bad), profiles_dir=str(tmp_path / "none")))
+    assert "detect_layout" in w                                                # nothing saved fits: detect it
+
+
+def test_set_layout_switches_the_profile_and_checks_it(tmp_path, monkeypatch):
+    from streamcut import profile as PR
+    from streamcut.project import Project
+    monkeypatch.setattr(PR, "sample_frames", lambda src, n=12: _scene_frames())
+    vod = tmp_path / "vod.mp4"
+    vod.write_bytes(b"0")
+    good, bad = tmp_path / "good.json", tmp_path / "bad.json"
+    _json.dump({"cam": list(_canvas((40, 200, 140, 300)))}, open(good, "w"))
+    _json.dump({"cam": list(_canvas((60, 215, 125, 290)))}, open(bad, "w"))
+    p = Project.open(str(tmp_path / "stream"), str(vod), str(bad), check_layout=True)
+    assert "does not fit" in p.layout_warning()
+    p.set_layout(str(good))
+    assert p.meta()["layout"] == str(good) and p.layout_warning() is None
+    assert Project(str(tmp_path / "stream")).layout.cam == tuple(_canvas((40, 200, 140, 300)))
+    with pytest.raises(FileNotFoundError):
+        p.set_layout("no-such-profile")
+    assert Project.open(str(tmp_path / "stream")).layout_warning() is None     # reopening keeps it

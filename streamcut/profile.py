@@ -144,6 +144,69 @@ def to_canvas(box, size=(SW, SH), inset=(0, 0, 0, 0)) -> tuple:
     return ((X1 - X0) // 2 * 2, (Y1 - Y0) // 2 * 2, X0, Y0)
 
 
+# ------------------------------------------------------------------------------- does a profile fit a VOD?
+
+FIT_MIN_SIDE = 0.45               # every side of the facecam box must lie on persistent overlay edges this much
+
+
+def box_sides(px: np.ndarray, py: np.ndarray, cam: tuple, tol: int = 5) -> list:
+    """How much of each side (top, bottom, left, right) of the canvas box `cam` (w, h, x, y) lies on the
+    persistent edges of a recording (persistence(), analysis size), allowing `tol` analysis pixels of offset:
+    a profile's box sits up to a few pixels inside the overlay's frame (border_insets)."""
+    h_, w_ = px.shape
+    w, h, x, y = cam
+    sx, sy = w_ / CANVAS_W, h_ / CANVAS_H
+    x0, y0 = round(x * sx), round(y * sy)
+    x1, y1 = min(w_ - 1, round((x + w) * sx)), min(h_ - 1, round((y + h) * sy))
+    if x1 <= x0 or y1 <= y0:
+        return [0.0] * 4
+
+    def row(r):
+        return max(float(py[min(max(r + k, 0), h_ - 1), x0:x1].mean()) for k in range(-tol, tol + 1))
+
+    def col(c):
+        return max(float(px[y0:y1, min(max(c + k, 0), w_ - 1)].mean()) for k in range(-tol, tol + 1))
+    return [round(row(y0), 2), round(row(y1), 2), round(col(x0), 2), round(col(x1), 2)]
+
+
+def fits(sides: list) -> bool:
+    return min(sides) >= FIT_MIN_SIDE
+
+
+def check_fit(src: str, layout: Layout, n: int = 12, profiles_dir: str = PROFILES_DIR) -> dict:
+    """Does the OBS profile's facecam box match this recording? An OBS overlay's borders show up in almost
+    every frame while the game and the camera image change, so a right box lies on persistent edges on all
+    four sides, and a box from another scene does not (even when it still frames a face: the Game Awards
+    stream opened with the usual profile had the face inside a box cut out of a bigger camera). Returns
+    {"ok", "sides", "matches": [saved profiles that fit, best first]}."""
+    px, py = persistence(sample_frames(src, n))
+    sides = box_sides(px, py, layout.cam)
+    matches = []
+    if os.path.isdir(profiles_dir):
+        for f in sorted(os.listdir(profiles_dir)):
+            if f.endswith(".json"):
+                try:
+                    s = box_sides(px, py, Layout.load(os.path.join(profiles_dir, f)).cam)
+                except (ValueError, TypeError, OSError):
+                    continue
+                if fits(s):
+                    matches.append((min(s) + float(np.mean(s)), f[:-5]))
+    return {"ok": fits(sides), "sides": sides, "matches": [m for _s, m in sorted(matches, reverse=True)]}
+
+
+def fit_warning(name: str, check: dict) -> str | None:
+    """Text for the agent when the profile does not fit, with what to do; None when it fits."""
+    if check.get("ok", True):
+        return None
+    worst = ["top", "bottom", "left", "right"][int(np.argmin(check["sides"]))]
+    others = [m for m in check.get("matches", []) if m != name]
+    fix = (f"a saved profile that fits: set_layout('{others[0]}')" if others else
+           "run detect_layout(src, name) for this scene, check the preview, then set_layout(name)")
+    return (f"the OBS profile {name!r} does not fit this VOD: its facecam box does not follow the scene's "
+            f"overlay edges (its {worst} side matches {min(check['sides']):.0%}). Renders would crop the wrong "
+            f"part. Look with get_frame, then {fix}.")
+
+
 # ------------------------------------------------------------------------------- audio (pure)
 
 def _db(x: np.ndarray) -> float:

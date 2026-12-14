@@ -7,6 +7,9 @@ Todos los cambios importantes. Las versiones siguen las etapas de [docs/ROADMAP.
 ## [Sin publicar]
 
 ### Agregado
+- **Aviso cuando el perfil de OBS no coincide con el VOD**: al abrir un proyecto nuevo se revisa que la caja de la
+  facecam del perfil siga los bordes del overlay de esa grabación (12 cuadros, ~5 s); si no, `layout_warning`
+  sugiere el perfil guardado que sí coincide. Tool nueva `set_layout(name)` para cambiarlo sin editar archivos.
 - **Almacenamiento y archivo**: `streamcut storage` / `storage_status` dicen cuánto espacio queda, cuánto ocupa
   cada stream por mes y si ya está en el disco de archivo; `streamcut archive` / `archive_streams` copian los
   streams terminados y sus VODs a `archive_root/<mes>/…` (perfil: `archive_root`, `archive_month_pattern`,

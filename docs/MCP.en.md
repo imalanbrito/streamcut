@@ -48,7 +48,8 @@ claude mcp add streamcut --env PATH="/opt/homebrew/opt/ffmpeg-full/bin:/opt/home
 |---|---|
 | `detect_layout(src, name, candidate?, cam?)` | Once per OBS scene: detect the facecam box and the audio tracks, save profile `name`, return a preview image to check. |
 | `creator_profile()` / `save_creator_profile(fields)` | Who is editing (language, folders, title style, channel notes, usual fixes); onboarding when it's missing. See `docs/CREATOR.en.md`. |
-| `open_project(out_dir, src?, layout?)` | Open or create the project of one stream. `out_dir` is the stream's output folder; working files go to `out_dir/_trabajo`. |
+| `open_project(out_dir, src?, layout?)` | Open or create the project of one stream. `out_dir` is the stream's output folder; working files go to `out_dir/_trabajo`. A new project (or a new profile) is checked against the VOD (~5 s): if the OBS profile's facecam box does not match that recording's scene, it returns `layout_warning` with a saved profile that does. |
+| `set_layout(name)` | Switch the project's OBS profile (saved name or JSON path) without editing files, and check it against the VOD; clips already rendered do not change. |
 | `project_status()` | VOD, transcript, clips (estimated duration, rendered or not), running jobs. |
 | `transcribe(model?, language?, force?)` | Background job: mic track → `words.json` (~10 min for 3 h). Resumes an interrupted run; skips a complete one unless `force`. |
 | `job_status(job_id?)` | State of a job: running / done / failed, result or error. |

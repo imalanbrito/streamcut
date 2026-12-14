@@ -309,7 +309,8 @@ class Project:
 
     # ---- setup
     @classmethod
-    def open(cls, out: str, src: str | None = None, layout: str | None = None) -> "Project":
+    def open(cls, out: str, src: str | None = None, layout: str | None = None,
+             check_layout: bool = False) -> "Project":
         p = cls(out)
         os.makedirs(p.work, exist_ok=True)
         meta = p.meta()
@@ -320,12 +321,17 @@ class Project:
             meta["src"] = relative(src, p.work)
         elif meta.get("src"):
             meta["src"] = relative(absolute(meta["src"], p.work), p.work)      # older projects: absolute
+        new = not os.path.exists(p.meta_path)
         if layout:
             from .config import resolve_layout
-            meta["layout"] = os.path.abspath(os.path.expanduser(resolve_layout(layout)))
+            path = os.path.abspath(os.path.expanduser(resolve_layout(layout)))
+            new = new or path != meta.get("layout")
+            meta["layout"] = path
         if not meta.get("src"):
             raise ValueError("new project: pass the VOD path (src)")
         json.dump(meta, open(p.meta_path, "w"), ensure_ascii=False, indent=1)
+        if new and check_layout:
+            p.check_layout()
         if not os.path.exists(p.clips_path):
             p.save_clips({"src": p.src, "mic_wav": p.mic_wav, "words": p.words_path, "clips": []})
         else:
@@ -462,6 +468,47 @@ class Project:
                 row["scene_warnings"] = warns
             out.append(row)
         return out
+
+    # ---- OBS profile
+    def check_layout(self) -> dict | None:
+        """Check that the project's OBS profile fits the VOD (profile.check_fit, ~5 s) and keep the result in
+        project.json (`layout_check`). None if it can't be checked (no VOD, unreadable frames)."""
+        from .profile import check_fit
+        try:
+            res = check_fit(self.src, self.layout)
+        except (RuntimeError, OSError, ValueError):
+            return None
+        meta = self.meta()
+        meta["layout_check"] = {**res, "layout": meta.get("layout")}
+        json.dump(meta, open(self.meta_path, "w"), ensure_ascii=False, indent=1)
+        return res
+
+    def layout_name(self) -> str:
+        lay = self.meta().get("layout")
+        return os.path.splitext(os.path.basename(lay))[0] if lay else "default"
+
+    def layout_warning(self) -> str | None:
+        """The stored check's warning, if it was made for the current profile and failed."""
+        from .profile import fit_warning
+        meta = self.meta()
+        chk = meta.get("layout_check")
+        if not chk or chk.get("layout") != meta.get("layout"):
+            return None
+        return fit_warning(self.layout_name(), chk)
+
+    def set_layout(self, name: str) -> dict | None:
+        """Use another OBS profile (a saved name or a JSON path) for this project from now on; clips already
+        rendered stay as they are. Checks the new one against the VOD."""
+        from .config import resolve_layout
+        path = resolve_layout(name)
+        if not path or not os.path.exists(path):
+            raise FileNotFoundError(f"no OBS profile {name!r} (saved profiles: ~/.streamcut/profiles; create one "
+                                    f"with detect_layout)")
+        Layout.load(path)                              # a readable profile
+        meta = self.meta()
+        meta["layout"] = os.path.abspath(path)
+        json.dump(meta, open(self.meta_path, "w"), ensure_ascii=False, indent=1)
+        return self.check_layout()
 
     # ---- scene changes (camera-only scene, camera off)
     def scene_warnings(self, segs: list, run: bool = True) -> list:

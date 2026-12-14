@@ -49,7 +49,8 @@ claude mcp add streamcut --env PATH="/opt/homebrew/opt/ffmpeg-full/bin:/opt/home
 |---|---|
 | `detect_layout(src, name, candidate?, cam?)` | Una vez por escena de OBS: detecta el recuadro de la cámara y las pistas de audio, guarda el perfil `name` y devuelve una vista previa para revisarla. |
 | `creator_profile()` / `save_creator_profile(fields)` | Quién edita (idioma, carpetas, estilo de títulos, notas del canal, correcciones habituales); si falta, el agente lo configura con el creador. Ver `docs/CREATOR.md`. |
-| `open_project(out_dir, src?, layout?)` | Abre o crea el proyecto de un stream. `out_dir` es la carpeta de salida del stream; los archivos de trabajo van en `out_dir/_trabajo`. |
+| `open_project(out_dir, src?, layout?)` | Abre o crea el proyecto de un stream. `out_dir` es la carpeta de salida del stream; los archivos de trabajo van en `out_dir/_trabajo`. Un proyecto nuevo (o un perfil nuevo) se revisa contra el VOD (~5 s): si la caja de la facecam del perfil de OBS no coincide con la escena de esa grabación, devuelve `layout_warning` con el perfil guardado que sí coincide. |
+| `set_layout(name)` | Cambia el perfil de OBS del proyecto (nombre guardado o ruta JSON) sin editar archivos y lo revisa contra el VOD; los clips ya renderizados no cambian. |
 | `project_status()` | VOD, transcripción, clips (duración estimada, renderizado o no), trabajos en curso. |
 | `transcribe(model?, language?, force?)` | Trabajo en segundo plano: pista del micrófono → `words.json` (~10 min para 3 h). Retoma una transcripción interrumpida; no repite una completa salvo con `force`. |
 | `job_status(job_id?)` | Estado de un trabajo: corriendo / terminado / falló, con el resultado o el error. |

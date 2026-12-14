@@ -100,6 +100,7 @@ def _status(p: P.Project) -> dict:
             "vod_duration": P.hms(p.vod_duration()), "transcript": has_words,
             "n_words": len(p.words()) if has_words else 0, "clips": p.clip_summary(),
             "jobs": [j for j in _jobs.all() if j["state"] == "running"],
+            **({"layout_warning": w} if (w := p.layout_warning()) else {}),
             **({"server_outdated": "streamcut's code changed after this server started: restart the MCP client "
                                    "(e.g. quit and reopen Claude Desktop) to use it — not while a job is running"}
                if _code_mtime() > _STARTED_CODE + 1 else {})}
@@ -148,14 +149,26 @@ def open_project(out_dir: str, src: str | None = None, layout: str | None = None
     written there, working files in out_dir/_trabajo): a path, or just a folder name — then it goes under
     the creator's clips_root. Name it with the creator's folder_pattern (see creator_profile). For a new
     project pass `src`, the VOD path; `layout` is the OBS profile (name or JSON path), by default the
-    creator's obs_profile."""
+    creator's obs_profile. A new project (or a new layout) is checked against the VOD (~5 s): if the profile's
+    facecam box does not fit this recording, `layout_warning` says so and how to fix it (set_layout) — do
+    that before rendering anything."""
     from . import creator
     prof = creator.load()
     out = creator.resolve_out_dir(prof, out_dir)
     if src and not layout and not os.path.exists(os.path.join(out, "_trabajo", "project.json")):
         layout = prof.get("obs_profile")
-    _state["project"] = P.Project.open(out, src, layout)
+    _state["project"] = P.Project.open(out, src, layout, check_layout=True)
     return _status(_state["project"])
+
+
+@tool
+def set_layout(name: str) -> dict:
+    """Use another OBS profile for the open project (a saved profile name, or a JSON path) — when
+    `layout_warning` says the current one does not fit the VOD, or the stream used another scene. Clips
+    already rendered stay as they are: render them again to use it. Checks the new profile against the VOD."""
+    p = _project()
+    p.set_layout(name)
+    return _status(p)
 
 
 @tool

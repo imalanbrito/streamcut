@@ -215,7 +215,7 @@ VOD que use otro proyecto local. Sin mes ni nombres toma lo que lleva 48 h sin c
 (2026-12-13): `--month 2026-12` → Game Awards (update), día 15 y Silksong (nuevos), 9.9 GB por copiar; no se copió nada
 todavía. Tests en `tests/test_v07.py`.
 
-### 4. [ ] Avisar cuando el perfil de OBS no coincide con el VOD
+### 4. [x] Avisar cuando el perfil de OBS no coincide con el VOD
 
 **Qué pasó:** el proyecto de los Game Awards se abrió con `obs_profile` del creador (`escena-2026-11-29`, cámara
 `[358, 276, 60, 662]`) aunque esa noche la escena era otra (cámara `[544, 396, 0, 540]`, perfil
@@ -229,6 +229,19 @@ no, devolver `layout_warning` con la sugerencia ("corre detect_layout" o el perf
 
 **Tests:** la comprobación con detecciones sintéticas (cara dentro / fuera / sin cara); `set_layout` actualiza
 `project.json` con ruta válida.
+
+**Hecho (2026-12-13), notas:** con caras **no** se distingue: en los Game Awards la caja de `escena-2026-11-29` cae
+dentro de la cámara real (`[544, 396, 0, 540]`) y la cara queda "bien" dentro (incluso más centrada que con el perfil
+correcto, porque la webcam del autor lo encuadra abajo). Se usan los mismos bordes persistentes de `detect_layout`
+(`profile.persistence`, 12 cuadros, ~4 s): cada lado de la caja correcta cae sobre bordes del overlay
+(`profile.box_sides`, tolerancia de 5 px de análisis por el recorte hacia adentro; `fits` = el peor lado ≥ 0.45).
+Medido: Game Awards con el perfil correcto, peor lado 0.79, con el equivocado 0.21; día 15 con el correcto 0.72, con
+el de reacción 0.10; los otros 5 VODs de diciembre del archivo con `escena-2026-11-29`: 0.70–1.0 (sin falsos
+avisos). `check_fit` evalúa también todos los perfiles guardados y el aviso sugiere el que coincide. `open_project`
+lo corre en un proyecto nuevo o con perfil nuevo (`layout_check` en project.json, `layout_warning` en el estado);
+tool `set_layout(name)` cambia el perfil y lo vuelve a revisar. Probado por MCP sobre el VOD de los Game Awards:
+avisa y sugiere `escena-2026-12-10-reaccion`; después de `set_layout` el aviso desaparece. Tests en
+`tests/test_v07.py` (cuadros sintéticos).
 
 ### 5. [ ] Terminar la vista completa `game_view: "fit"` (reacciones)
 

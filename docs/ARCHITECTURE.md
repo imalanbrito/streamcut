@@ -133,6 +133,15 @@ and are rewritten), so a stream folder can be renamed (`rename_project`) and a m
 Per chapter: `items` (pieces in order, transition type, J-cut flag, output start), `dur`, `fx`
 (`zoom`, `cam`, `sfx` in output time) and the full `ass` subtitle/sticker file.
 
+## Does the OBS profile fit the VOD? (`profile.check_fit`)
+A stream may use another OBS scene than the creator's usual one (a reaction stream with a bigger camera). The
+profile's facecam box is checked against 12 frames spread over the VOD: OBS overlay borders are edges present in
+almost every frame (`persistence`, the same maps `detect_layout` uses), so each side of a right box lies on them
+(≥ 0.45 of its length, allowing 5 analysis px of offset for the inset); a box from another scene does not. Faces
+alone don't tell: a box cut out of a bigger camera still frames the face. Every saved profile is scored on the same
+maps, so the warning can name one that fits. `open_project` runs it for a new project or layout (`layout_check` in
+project.json, `layout_warning` in the status); `set_layout` switches profile and checks again.
+
 ## Storage (`streamcut/storage.py`)
 * `status()`: free space of the disk with `clips_root`, each stream folder's size (+ its VOD) grouped by month
   (the date in the folder name, else the dates of the files inside, else the modification time), whether it is

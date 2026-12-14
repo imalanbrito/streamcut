@@ -62,6 +62,10 @@ check it yourself: in the split view (2nd panel) the whole face must be visible 
 and no game. If not, try `candidate=2`/`3` or pass `cam`. Name profiles after the scene and save the
 name as the creator's `obs_profile`.
 
+If `open_project` (or `project_status`) returns `layout_warning`, this stream used another scene: look at a
+frame with `get_frame`, then `set_layout` with the profile the warning suggests (or `detect_layout` for a new
+scene, then `set_layout(name)`) before rendering anything. Tell the creator which profile you used.
+
 ## Project folder (one per stream)
 
 Name it with the creator's `folder_pattern` under their `clips_root` (passing just the folder name to
