@@ -34,7 +34,8 @@ name it after the VOD file; rename later with rename_project.
 Workflow: open_project -> transcribe (job, ~10 min for 3 h) -> fix_words for misheard names ->
 candidates / search_transcript / read_transcript to find moments -> get_frame / preview_range to look ->
 propose to the creator -> add_clip -> render_clip (job) -> job_status until done -> fix and re-render if
-verification fails.
+verification fails. When a stream is finished: storage_status, and if space is short propose
+archive_streams (dry run first; deleting the local copies only when the creator says so).
 
 All times are VOD seconds (or "h:mm:ss"). A clip is a list of segments [[start, end], ...] played in
 order; silences inside are trimmed automatically, so give generous ranges around the speech.
@@ -448,6 +449,45 @@ def export_project(format: str = "fcpxml") -> dict:
     -> Premiere-Resolve/ (Premiere Pro, DaVinci Resolve; captions as .srt). Censored and music ranges are
     marked on the timeline (the editor shows the original VOD)."""
     return _project().export_project(format)
+
+
+# ------------------------------------------------------------------------------- storage
+
+@tool
+def storage_status() -> dict:
+    """Free space on the disk with the streams, what each stream takes (by month, and whether it is already
+    in the archive), and the archive disk (the creator's archive_root: connected, free space). `warning` when
+    free space is under the creator's storage_warn_gb. Call it when a stream is finished."""
+    from . import storage
+    return storage.status()
+
+
+@tool
+def archive_streams(month: str | None = None, names: list[str] | None = None, dry_run: bool = True,
+                    delete_source: bool = False) -> dict:
+    """Copy finished streams (project folder + its VOD; also plain folders and loose VODs) to the archive disk,
+    in <archive_root>/<month>/..., and check every file (size and count). `month`: "YYYY-MM"; `names`: stream
+    folder names; neither: every stream untouched for 48 h. dry_run (default) only lists what would be copied
+    (new / update / already archived) and the space: show it to the creator first. With dry_run false it runs
+    as a background job (job_status shows progress); resumable. `delete_source`: delete the local copies after
+    every file checks out — ONLY when the creator explicitly asked to delete; the creator's tools (sound
+    effects, ~/.streamcut) are never deleted. Projects in the archive open from there (their VOD sits in the
+    month's VOD folder)."""
+    from . import storage
+    if dry_run:
+        return storage.archive(month=month, names=names, dry_run=True)
+    label = _label("archive_job") + (f" {month}" if month else "") + (f": {', '.join(names)}" if names else "")
+    return {"job_id": _jobs.start("archive", storage.archive, month=month, names=names, dry_run=False,
+                                  delete_source=delete_source, progress=True, label=label)}
+
+
+@tool
+def restore_stream(name: str, with_vod: bool = True) -> dict:
+    """Bring an archived stream (folder name) and its VOD back from the archive disk to the clips folder, to
+    edit or re-render it (background job). The archive copy is kept; open it with open_project afterwards."""
+    from . import storage
+    return {"job_id": _jobs.start("restore", storage.restore, name, with_vod=with_vod, progress=True,
+                                  label=f"{_label('restore_job')}: {name}")}
 
 
 def main() -> None:

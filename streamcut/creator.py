@@ -50,6 +50,11 @@ DEFAULTS: dict = {
     "sfx_dir": None,                # folder with the creator's sound effects (clip `sfx`, summary effects)
     "handle_sfx": None,             # sound effect when the channel-name tag pops in, e.g. "pop"
     "handle_sfx_vol": 0.5,
+    "vods_root": None,              # folder with the VODs (default: the one the local projects' VODs are in)
+    "archive_root": None,           # folder on the archive disk where finished streams go, month by month
+    "archive_month_pattern": "{yyyy}-{mm}",     # month folders in the archive; fields: yyyy, mm, month_name
+    "month_names": None,            # override the month names of the ui_language (12 names)
+    "storage_warn_gb": 60,          # storage_status warns when the clips disk has less free space than this
 }
 
 REQUIRED = ("language", "clips_root", "folder_pattern", "obs_profile")
@@ -137,14 +142,20 @@ LABELS = {
            "chat": "BLUR CHAT: chat users' names are on screen (whole chapter)",
            "chat_card": "CHAT CARD: {text}", "bw": "BLACK AND WHITE",
            "summary_job": "Summary", "chapters": "chapters", "transcription": "Transcription",
-           "render": "Render"},
+           "render": "Render", "archive_job": "Archive", "restore_job": "Restore", "readme": "README",
+           "index_title": "Contents (kept up to date by streamcut, {date})",
+           "months": ["January", "February", "March", "April", "May", "June", "July", "August", "September",
+                      "October", "November", "December"]},
     "es": {"chapter": "Capítulo {n}", "censor": "CENSURAR: desenfocar el juego (la cámara queda nítida)",
            "music": "QUITAR MÚSICA: bajar el audio del juego (dejar la voz)",
            "cam": "CÁMARA EN GRANDE (reacción)", "zoom": "ZOOM", "transition": "TRANSICIÓN + whoosh",
            "chat": "DIFUMINAR CHAT: se ven nombres del chat (todo el capítulo)",
            "chat_card": "TARJETA DE CHAT: {text}", "bw": "BLANCO Y NEGRO",
            "summary_job": "Resumen", "chapters": "capítulos", "transcription": "Transcripción",
-           "render": "Render"},
+           "render": "Render", "archive_job": "Archivar", "restore_job": "Traer de vuelta", "readme": "LEEME",
+           "index_title": "Contenido (streamcut lo mantiene al día, {date})",
+           "months": ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre",
+                      "Octubre", "Noviembre", "Diciembre"]},
 }
 
 

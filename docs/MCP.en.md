@@ -65,6 +65,9 @@ claude mcp add streamcut --env PATH="/opt/homebrew/opt/ffmpeg-full/bin:/opt/home
 | `plan_summary(spec, assets?)` | Plan the horizontal summary; returns chapters, durations and warnings. |
 | `render_summary(chapters?)` | Background job: render the summary (or some chapters) and verify it. |
 | `export_project(format)` | Editable summary: `fcpxml` (Final Cut Pro) or `xmeml` (Premiere Pro / DaVinci Resolve). |
+| `storage_status()` | Free space, what each stream takes (by month, and whether it is already archived) and the archive disk; warns under `storage_warn_gb`. |
+| `archive_streams(month?, names?, dry_run?, delete_source?)` | Copy finished streams (folder + VOD) to `archive_root/<month>/…` and check every file (size and count). By default it only says what it would do; with `dry_run: false` it is a job with progress, resumable. `delete_source` deletes the local copies only if everything matches (never your tools). |
+| `restore_stream(name, with_vod?)` | Bring an archived stream (and its VOD) back to edit or re-render it. |
 
 Times are VOD seconds or `"h:mm:ss"`. Long operations return a `job_id`; poll `job_status`.
 The server instructions carry the workflow and the editorial criteria for clips.

@@ -30,6 +30,11 @@ en `~/.streamcut/creator.json` (o en el archivo que indique `$STREAMCUT_CREATOR`
 | `caption_mode` | Clips v04: `face` (la palabra en el pecho, siguiendo la cabeza, dentro de la tarjeta o del área de la cara) o `fixed` (posición fija, como v0.4) | `face` |
 | `sfx_dir` | Carpeta con tus efectos de sonido (los clips y el resumen los buscan ahí por las palabras del nombre: `vine boom` → "Vine boom sound effect.mp3") | — |
 | `handle_sfx` / `handle_sfx_vol` | Efecto cuando aparece el gafete del canal (p. ej. `pop`) y su volumen | — / `0.5` |
+| `vods_root` | Carpeta con tus grabaciones (si no, la de los VODs de tus proyectos) | — |
+| `archive_root` | Carpeta en tu disco de archivo donde van los streams terminados, por mes (`streamcut archive`) | — |
+| `archive_month_pattern` | Nombre de la carpeta de cada mes en el archivo: `{yyyy}`, `{mm}`, `{month_name}` (en el idioma de `ui_language`) | `{yyyy}-{mm}` |
+| `month_names` | Otros nombres de mes para `{month_name}` (12) | — |
+| `storage_warn_gb` | `streamcut storage` avisa cuando el disco de los streams tiene menos espacio libre que esto (GB) | `60` |
 
 ```bash
 streamcut creator                                  # muéstralo (y lo que todavía falta)

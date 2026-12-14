@@ -7,6 +7,11 @@ Todos los cambios importantes. Las versiones siguen las etapas de [docs/ROADMAP.
 ## [Sin publicar]
 
 ### Agregado
+- **Almacenamiento y archivo**: `streamcut storage` / `storage_status` dicen cuánto espacio queda, cuánto ocupa
+  cada stream por mes y si ya está en el disco de archivo; `streamcut archive` / `archive_streams` copian los
+  streams terminados y sus VODs a `archive_root/<mes>/…` (perfil: `archive_root`, `archive_month_pattern`,
+  `storage_warn_gb`), revisan cada archivo y solo borran lo local si lo pides y todo coincide; se puede retomar y
+  actualiza lo que cambió. `streamcut restore` / `restore_stream` lo traen de vuelta.
 - **Cambios de escena dentro de un stream**: cada segmento se revisa (YuNet, 2 cuadros por segundo, guardado en
   `_trabajo/scenes.json`). En una escena de **solo cámara** los clips v04 muestran la cámara a pantalla completa
   siguiendo la cara (sin negro alrededor) y el resumen v05 también; con la **cámara apagada o vacía** se muestra el

@@ -66,6 +66,9 @@ claude mcp add streamcut --env PATH="/opt/homebrew/opt/ffmpeg-full/bin:/opt/home
 | `plan_summary(spec, assets?)` | Planea el resumen horizontal; devuelve capítulos, duraciones y avisos. |
 | `render_summary(chapters?)` | Trabajo en segundo plano: renderiza el resumen (o algunos capítulos) y lo verifica. |
 | `export_project(format)` | Resumen editable: `fcpxml` (Final Cut Pro) o `xmeml` (Premiere Pro / DaVinci Resolve). |
+| `storage_status()` | Espacio libre, lo que ocupa cada stream (por mes, y si ya está en el archivo) y el disco de archivo; avisa si queda menos de `storage_warn_gb`. |
+| `archive_streams(month?, names?, dry_run?, delete_source?)` | Copia streams terminados (carpeta + VOD) a `archive_root/<mes>/…` y revisa cada archivo (tamaño y número). Por defecto solo dice qué haría; con `dry_run: false` es un trabajo con progreso, que se puede retomar. `delete_source` borra lo local solo si todo coincide (nunca tus herramientas). |
+| `restore_stream(name, with_vod?)` | Trae de vuelta un stream archivado (y su VOD) para editarlo o volver a renderizar. |
 
 Los tiempos son segundos del VOD o `"h:mm:ss"`. Las operaciones largas devuelven un `job_id`; consulta
 `job_status`. Las instrucciones del servidor incluyen el flujo de trabajo y el criterio editorial de

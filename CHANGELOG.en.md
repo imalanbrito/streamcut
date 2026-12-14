@@ -7,6 +7,11 @@ All notable changes. Versions follow the milestones in [docs/ROADMAP.md](docs/RO
 ## [Unreleased]
 
 ### Added
+- **Storage and archive**: `streamcut storage` / `storage_status` report free space, what each stream takes by
+  month and whether it is on the archive disk; `streamcut archive` / `archive_streams` copy finished streams and
+  their VODs to `archive_root/<month>/…` (profile: `archive_root`, `archive_month_pattern`, `storage_warn_gb`),
+  check every file, and delete the local copies only when asked and everything matches; resumable, and it
+  updates what changed. `streamcut restore` / `restore_stream` bring them back.
 - **Scene changes inside a stream**: every segment is checked (YuNet, 2 frames per second, saved in
   `_trabajo/scenes.json`). In a **camera-only** scene v04 clips show the camera full screen following the face
   (no black around it) and so does the v05 summary; with the **camera off or empty** the game is shown without the

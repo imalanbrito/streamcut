@@ -195,6 +195,7 @@ and mind the copyright of anything you publish.
 | `streamcut summary plan / render / export` | Supercut summary and editable project |
 | `streamcut mcp` | MCP server for AI agents ([docs/MCP.en.md](docs/MCP.en.md)) |
 | `streamcut ui` | Local page to follow each stream (http://127.0.0.1:8765) |
+| `streamcut storage` / `archive` / `restore` | Free space; copy finished streams to your archive disk by month (every file checked, deleted only if you ask); bring them back |
 
 ## Documentation
 

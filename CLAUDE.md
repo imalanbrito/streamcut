@@ -163,7 +163,7 @@ Probado (scratchpad): capítulo final del día 15 en v05 (tarjeta → cámara ch
 `cam_only_chat` (día 15: `[860, 267, 1460, 1173]`; en los Game Awards se asoma un texto naranja abajo a la derecha).
 Tests en `tests/test_v07.py`.
 
-### 3. [ ] Almacenamiento: revisar espacio y archivar al disco externo desde streamcut
+### 3. [x] Almacenamiento: revisar espacio y archivar al disco externo desde streamcut
 
 **Qué pasó:** la Mac llegó a 94 % (32 GB libres, `Streams` = 209 GB). El autor pidió que en cada stream se revise el
 espacio y que lo grabado y editado se mueva a su disco externo, en una carpeta raíz con subcarpetas por mes. Se hizo con
@@ -199,6 +199,21 @@ si VODs y Clips quedan en la misma carpeta del mes.
 
 **Tests:** con carpetas temporales (sin media real): dry-run lista lo correcto, la verificación detecta un archivo
 truncado, no borra si algo no coincide, `restore` deja el proyecto abriendo su VOD.
+
+**Hecho (2026-12-13), notas:** módulo `streamcut/storage.py`; CLI `streamcut storage`, `streamcut archive [nombres]
+[--month AAAA-MM] [--go] [--delete]` (sin `--go` es un ensayo) y `streamcut restore <nombre>`; MCP `storage_status`,
+`archive_streams` (ensayo por defecto; con `dry_run: false` es un job con progreso) y `restore_stream`. Perfil:
+`archive_root`, `archive_month_pattern` (`{month_name}` sale de `ui_language`; `month_names` lo cambia), `vods_root`,
+`storage_warn_gb` (los del autor ya están guardados). Un proyecto va a `<mes>/<carpeta de clips_root>/<stream>` y su VOD
+a donde apunta su ruta relativa (`<mes>/VODs/`), así abre desde el disco; si no, se re-enlaza. También carpetas que no
+son proyecto (p. ej. "Silksong Sea of Sorrow", dos grabaciones sueltas: el mes sale de las fechas de los archivos) y VODs
+sueltos de `vods_root`. Copia sin atributos extendidos (nada de `._*` en exFAT), como `.part` + renombrar, conservando la
+fecha; salta lo que ya está igual (reanudable) y vuelve a copiar lo que cambió (Game Awards: "update"). Revisa tamaño y
+número de archivos, apunta los FCPXML al disco y agrega un índice al final del LEEME entre marcas `=== streamcut ===` (lo
+que escribió el autor se queda). Borrar: solo con `delete_source`, todo verificado, nunca `sfx_dir`, `~/.streamcut` ni un
+VOD que use otro proyecto local. Sin mes ni nombres toma lo que lleva 48 h sin cambios y sin jobs. Ensayo real
+(2026-12-13): `--month 2026-12` → Game Awards (update), día 15 y Silksong (nuevos), 9.9 GB por copiar; no se copió nada
+todavía. Tests en `tests/test_v07.py`.
 
 ### 4. [ ] Avisar cuando el perfil de OBS no coincide con el VOD
 

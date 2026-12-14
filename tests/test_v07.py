@@ -288,3 +288,151 @@ def test_camera_only_chat_box_is_blurred_there():
     f = chat_blur_filter(Layout(chat=(693, 651, 0, 0), cam_only_chat=(780, 200, 1500, 1200)), "30:3",
                          windows=[[0.0, 1.0]], box=(780, 200, 1500, 1200), tag="co")
     assert f.startswith("split[com][cob]") and "crop=584:150:1125:900" in f and "between(t,0.000,1.000)" in f
+
+
+# --- 3. storage: free space, archive to another disk, restore -----------------------------------------------
+
+import json as _json                                                     # noqa: E402
+import os as _os                                                         # noqa: E402
+
+from streamcut import storage as ST                                      # noqa: E402
+
+STREAM = "2026-11-20 Juego dia 3 (algo)"
+VOD = "2026-11-20 10-00-00.mp4"
+
+
+def _write(path, data=b"x" * 1000):
+    _os.makedirs(_os.path.dirname(path), exist_ok=True)
+    open(path, "wb").write(data)
+
+
+@pytest.fixture
+def disks(tmp_path):
+    """A Mac with Streams/{Clips,VODs,sfx} and an empty archive disk."""
+    streams = tmp_path / "Streams"
+    proj = streams / "Clips" / STREAM
+    _write(str(streams / "VODs" / VOD), b"v" * 5000)
+    _write(str(streams / "VODs" / "2026-11-25 prueba.mp4"), b"t" * 300)                   # a loose test recording
+    _write(str(proj / "01 - Un clip.mp4"), b"c" * 2000)
+    _write(str(proj / "_trabajo" / "words.json"), b"[]")
+    _write(str(proj / ".DS_Store"), b"junk")
+    _os.makedirs(proj / "_trabajo", exist_ok=True)
+    _json.dump({"src": f"../../../VODs/{VOD}", "layout": "x"}, open(proj / "_trabajo" / "project.json", "w"))
+    _json.dump({"src": f"../../../VODs/{VOD}", "clips": []}, open(proj / "_trabajo" / "clips.json", "w"))
+    fcp = f'<fcpxml><asset src="file://{proj}/x.mp4"/><asset src="file://{streams}/VODs/{VOD}"/></fcpxml>'
+    _write(str(proj / "Final Cut" / "resumen.fcpxml"), fcp.encode())
+    _write(str(streams / "Clips" / "Otra cosa" / "2026-12-01 grabacion.mp4"), b"o" * 700)     # not a project
+    _write(str(streams / "sfx" / "pop.wav"), b"p" * 10)
+    archive = tmp_path / "HDD" / "ARCHIVO"
+    archive.mkdir(parents=True)
+    (archive / "LEEME - ARCHIVO.txt").write_text("Lo que escribió el creador.\n")
+    prof = {"clips_root": str(streams / "Clips"), "archive_root": str(archive), "ui_language": "es",
+            "archive_month_pattern": "{yyyy}-{mm} {month_name}", "sfx_dir": str(streams / "sfx"),
+            "storage_warn_gb": 0}
+    return {"streams": streams, "proj": proj, "archive": archive, "prof": prof,
+            "month": archive / "2026-11 Noviembre"}
+
+
+def test_month_of_and_month_folder(tmp_path):
+    assert ST.month_of("2026-12-11 GTA VI dia 15 (algo)") == "2026-12"
+    d = tmp_path / "Sin fecha"
+    _write(str(d / "2026-10-02 19-00-00.mp4"))
+    assert ST.month_of("Sin fecha", str(d)) == "2026-10"                       # from the files inside
+    assert ST.month_folder("2026-11", {"archive_month_pattern": "{yyyy}-{mm} {month_name}", "ui_language": "es"}) \
+        == "2026-11 Noviembre"
+    assert ST.month_folder("2026-11", {}) == "2026-11"
+
+
+def test_dry_run_lists_what_goes_where_and_writes_nothing(disks):
+    r = ST.archive(disks["prof"], month="2026-11")
+    rows = {i["name"]: i for i in r["items"]}
+    assert set(rows) == {STREAM, "2026-11-25 prueba.mp4"}                      # December's folder is not taken
+    p = rows[STREAM]
+    assert p["dest"] == str(disks["month"] / "Clips" / STREAM)
+    assert p["vod_dest"] == str(disks["month"] / "VODs" / VOD) and not p["relink"]   # same relative layout
+    assert p["archived"] == "new" and rows["2026-11-25 prueba.mp4"]["dest"] == str(disks["month"] / "VODs" /
+                                                                                     "2026-11-25 prueba.mp4")
+    assert r["dry_run"] and not (disks["month"]).exists()
+
+
+def test_archive_copies_checks_and_the_copy_opens_from_the_archive(disks):
+    from streamcut.project import Project
+    r = ST.archive(disks["prof"], month="2026-11", dry_run=False)
+    assert r["ok"], r["problems"]
+    dest = disks["month"] / "Clips" / STREAM
+    assert (dest / "01 - Un clip.mp4").read_bytes() == b"c" * 2000
+    assert not (dest / ".DS_Store").exists()
+    assert _os.path.exists(Project(str(dest)).src)                            # its VOD, found from the archive
+    fcp = (dest / "Final Cut" / "resumen.fcpxml").read_text()
+    assert str(dest) in fcp and str(disks["month"] / "VODs" / VOD) in fcp     # editable project points here
+    readme = (disks["archive"] / "LEEME - ARCHIVO.txt").read_text()
+    assert readme.startswith("Lo que escribió el creador.") and STREAM in readme
+    assert disks["proj"].exists()                                             # nothing deleted without asking
+    again = ST.archive(disks["prof"], month="2026-11", dry_run=False)        # resumable: nothing left to copy
+    assert again["copied_gb"] == 0 and again["ok"]
+    assert (disks["archive"] / "LEEME - ARCHIVO.txt").read_text().count("=== streamcut ===") == 1
+    assert ST.status(disks["prof"])["streams"][0]["archived"] == "yes"
+
+
+def test_a_truncated_copy_is_caught_and_nothing_is_deleted(disks, monkeypatch):
+    real = ST._copy_file
+
+    def flaky(src, dst):
+        real(src, dst)
+        if dst.endswith(".mp4") and "Un clip" in dst:
+            open(dst, "r+b").truncate(100)                                    # the disk was unplugged...
+    monkeypatch.setattr(ST, "_copy_file", flaky)
+    r = ST.archive(disks["prof"], names=[STREAM], dry_run=False, delete_source=True)
+    assert not r["ok"] and any("size differs" in p for p in r["problems"])
+    assert r["deleted"] == [] and "nothing was deleted" in r["not_deleted"]
+    assert disks["proj"].exists() and (disks["streams"] / "VODs" / VOD).exists()
+    assert ST.check(str(disks["proj"]), str(disks["month"] / "Clips" / STREAM))
+
+
+def test_delete_after_checking_keeps_the_tools(disks):
+    r = ST.archive(disks["prof"], month="2026-11", dry_run=False, delete_source=True)
+    assert r["ok"]
+    assert not disks["proj"].exists() and not (disks["streams"] / "VODs" / VOD).exists()
+    assert (disks["streams"] / "sfx" / "pop.wav").exists() and (disks["streams"] / "Clips" / "Otra cosa").exists()
+    # the creator's tools are never deleted, even if asked to
+    rows = [{"name": "sfx", "path": str(disks["streams"] / "sfx")}]
+    assert ST.delete_local(disks["prof"], rows) == [] and (disks["streams"] / "sfx").exists()
+
+
+def test_local_changes_update_the_archive(disks):
+    ST.archive(disks["prof"], names=[STREAM], dry_run=False)
+    _write(str(disks["proj"] / "01 - Un clip.mp4"), b"n" * 2500)                # re-rendered
+    _os.utime(disks["proj"] / "01 - Un clip.mp4", (2e9, 2e9))
+    assert ST.plan(disks["prof"], names=[STREAM])["items"][0]["archived"].startswith("update")
+    r = ST.archive(disks["prof"], names=[STREAM], dry_run=False)
+    assert r["ok"] and (disks["month"] / "Clips" / STREAM / "01 - Un clip.mp4").read_bytes() == b"n" * 2500
+
+
+def test_restore_brings_back_a_project_that_opens_its_vod(disks):
+    from streamcut.project import Project
+    ST.archive(disks["prof"], names=[STREAM], dry_run=False, delete_source=True)
+    assert not disks["proj"].exists()
+    r = ST.restore(STREAM, disks["prof"])
+    assert r["ok"], r["problems"]
+    p = Project(str(disks["proj"]))
+    assert _os.path.exists(p.src) and p.src == str(disks["streams"] / "VODs" / VOD)
+    fcp = (disks["proj"] / "Final Cut" / "resumen.fcpxml").read_text()
+    assert str(disks["proj"]) in fcp and str(disks["archive"]) not in fcp
+
+
+def test_status_reports_space_and_warns(disks):
+    st = ST.status(disks["prof"])
+    assert st["archive"]["connected"] and st["free_gb"] > 0
+    assert {m["month"] for m in st["by_month"]} == {"2026-11", "2026-12"}
+    assert "warning" not in st
+    st = ST.status({**disks["prof"], "storage_warn_gb": 1e9})
+    assert "archive finished streams" in st["warning"]
+    st = ST.status({**disks["prof"], "archive_root": str(disks["streams"] / "no-such-disk")})
+    assert not st["archive"]["connected"]
+
+
+def test_only_what_changed_counts_as_to_copy(disks):
+    ST.archive(disks["prof"], names=[STREAM], dry_run=False)
+    _write(str(disks["proj"] / "_trabajo" / "nuevo.json"), b"z" * 4000)
+    assert ST.plan(disks["prof"], names=[STREAM])["copy_gb"] == ST.gb(4000)         # not the VOD again
+    assert ST.pending(str(disks["proj"]), str(disks["month"] / "Clips" / STREAM)) == 4000

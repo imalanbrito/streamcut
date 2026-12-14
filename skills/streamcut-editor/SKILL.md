@@ -100,6 +100,11 @@ exists, open it instead of creating another.
 7. **Render and verify.** `render_clip` → `job_status`. A clip is done only when `ok` is true; if
    verification fails (A/V mismatch, silence, decode errors), fix the clip (usually a segment that is
    silent or too short) and render again. Report the file names to the creator.
+8. **Storage, when the stream is finished.** Call `storage_status`. If it warns about space (or the creator
+   asks), show `archive_streams` as a dry run (what goes where, GB to copy, archive free space), then run it
+   with `dry_run: false` and follow the job. Pass `delete_source: true` only when the creator explicitly
+   asks to delete the local copies, and only report them deleted if the result says so. If the archive disk
+   is not connected, say so. To re-edit an archived stream: `restore_stream(name)`, then `open_project`.
 
 ## What makes a short clip work (general; the creator's `editorial_notes` come first)
 

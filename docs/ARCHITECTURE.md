@@ -133,6 +133,23 @@ and are rewritten), so a stream folder can be renamed (`rename_project`) and a m
 Per chapter: `items` (pieces in order, transition type, J-cut flag, output start), `dur`, `fx`
 (`zoom`, `cam`, `sfx` in output time) and the full `ass` subtitle/sticker file.
 
+## Storage (`streamcut/storage.py`)
+* `status()`: free space of the disk with `clips_root`, each stream folder's size (+ its VOD) grouped by month
+  (the date in the folder name, else the dates of the files inside, else the modification time), whether it is
+  in the archive (`yes` / `outdated` / `no`), and the archive disk (creator profile `archive_root`).
+* `archive()`: projects go to `<archive_root>/<month>/<clips folder>/<stream>`; a project's VOD goes where its
+  relative path points from there (`../../../VODs/x.mp4` → `<month>/VODs/x.mp4`), so the archived project opens
+  its VOD; if that would leave the month folder, it goes to `<month>/<VOD folder>/` and the archived project is
+  re-linked. Plain folders and loose VODs (`vods_root`) go by their own month. Files are copied without macOS
+  extended attributes (no `._*` on exFAT), keeping their date, as `.part` then renamed; files already there with
+  the same size and date are skipped (resumable; a changed local file is copied again). Then every file is
+  checked (size, count; `.DS_Store` and `._*` ignored), the editable projects' absolute paths are pointed at the
+  archive, and the archive's LEEME/README gets an index between `=== streamcut ===` markers (the rest of the
+  file is kept). Deleting the local copies needs `delete_source` and a clean check, and never touches
+  `sfx_dir`, `~/.streamcut`, or a VOD another local project still uses. Without a month or names, streams
+  untouched for 48 h with no running job are taken.
+* `restore()`: the reverse, for one stream (and its VOD), with the editable projects pointed back.
+
 ## Rendering notes
 * Every render is verified (`streamcut/verify.py`): video and audio durations within one frame (the
   audio measured as decoded samples, not the container's duration), no `silencedetect=n=-45dB:d=0.6`

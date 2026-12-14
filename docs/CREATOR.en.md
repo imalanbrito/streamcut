@@ -30,6 +30,11 @@ lives in `~/.streamcut/creator.json` (or the file named by `$STREAMCUT_CREATOR`)
 | `caption_mode` | v04 clips: `face` follows the head and places the word below it, inside the card or face area. `fixed` uses the original fixed placement. | `face` |
 | `sfx_dir` | Folder with your sound effects (clips and the summary look them up by the words of the name: `vine boom` → "Vine boom sound effect.mp3") | — |
 | `handle_sfx` / `handle_sfx_vol` | Sound effect when the channel-name tag pops in (e.g. `pop`) and its volume | — / `0.5` |
+| `vods_root` | Folder with your recordings (default: the one your projects' VODs are in) | — |
+| `archive_root` | Folder on your archive disk where finished streams go, month by month (`streamcut archive`) | — |
+| `archive_month_pattern` | Folder name of each month in the archive: `{yyyy}`, `{mm}`, `{month_name}` (in the `ui_language`) | `{yyyy}-{mm}` |
+| `month_names` | Other month names for `{month_name}` (12) | — |
+| `storage_warn_gb` | `streamcut storage` warns when the streams' disk has less free space than this (GB) | `60` |
 
 ```bash
 streamcut creator                                  # show it (and what is still missing)

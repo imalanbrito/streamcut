@@ -176,13 +176,17 @@ class Jobs:
         self._jobs: dict = {}
         self._lock = threading.Lock()
 
-    def start(self, kind: str, fn, *args, log_dir: str | None = None, label: str | None = None, **kwargs) -> str:
+    def start(self, kind: str, fn, *args, log_dir: str | None = None, label: str | None = None,
+              progress: bool = False, **kwargs) -> str:
+        """`progress`: `fn` gets a `progress(dict)` callback whose last value shows in the job's status."""
         jid = f"{kind}-{uuid.uuid4().hex[:6]}"
         job = {"id": jid, "kind": kind, "label": label or kind, "state": "running", "started": time.time(),
                "result": None, "error": None, "pid": os.getpid(), "log_dir": log_dir}
         with self._lock:
             self._jobs[jid] = job
         self._log(job)
+        if progress:
+            kwargs["progress"] = lambda d: job.__setitem__("progress", d)
 
         def run():
             try:

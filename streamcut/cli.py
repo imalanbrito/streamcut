@@ -93,6 +93,17 @@ def main(argv=None):
     u.add_argument("--port", type=int, default=8765)
     u.add_argument("--no-open", action="store_true", help="don't open the browser")
 
+    sub.add_parser("storage", help="free space, what each stream takes (by month) and the archive disk")
+    ar = sub.add_parser("archive", help="copy finished streams and their VODs to the archive disk (archive_root), "
+                                        "checking every file; a dry run unless --go")
+    ar.add_argument("names", nargs="*", help="stream folder names (default: every stream untouched for 48 h)")
+    ar.add_argument("--month", help="YYYY-MM: every stream of that month")
+    ar.add_argument("--go", action="store_true", help="copy (without it: only list what would be copied)")
+    ar.add_argument("--delete", action="store_true", help="after every file checks out, delete the local copies")
+    rs = sub.add_parser("restore", help="bring an archived stream (and its VOD) back to the clips folder")
+    rs.add_argument("name", help="stream folder name")
+    rs.add_argument("--no-vod", action="store_true", help="only the stream folder")
+
     s = sub.add_parser("summary", help="horizontal summary: plan / render / fcpxml")
     ss = s.add_subparsers(dest="step", required=True)
     sp = ss.add_parser("plan")
@@ -180,6 +191,53 @@ def main(argv=None):
         print(r.summary())
         if not r.ok:
             raise SystemExit("verification FAILED")
+    elif a.cmd == "storage":
+        from . import storage
+        st = storage.status()
+        print(f"{st['clips_root']}: {st['free_gb']} GB free of {st['total_gb']} GB ({st['used_pct']} % used); "
+              f"streams {st['streams_gb']} GB")
+        for m in st["by_month"]:
+            print(f"  {m['month']}: {m['streams']} streams, {m['gb']} GB")
+        for s_ in st["streams"]:
+            arch = f"  [archived: {s_['archived']}]" if "archived" in s_ else ""
+            print(f"    {s_['name']}  {s_['gb']} GB{arch}")
+        a_ = st["archive"]
+        print(f"archive: {a_['root'] or '(no archive_root in the creator profile)'}"
+              + (f" — {a_['free_gb']} GB free" if a_.get("connected") else " — not connected" if a_["root"] else ""))
+        if st.get("warning"):
+            print("warning:", st["warning"])
+    elif a.cmd == "archive":
+        from . import storage
+        last = [0]
+
+        def show(d):
+            if d["pct"] >= last[0] + 5 or d["pct"] == 100:
+                last[0] = d["pct"]
+                print(f"  {d['pct']} % ({d['done_gb']} of {d['total_gb']} GB)", flush=True)
+        r = storage.archive(month=a.month, names=a.names or None, dry_run=not a.go, delete_source=a.delete,
+                            progress=show)
+        for it in r["items"]:
+            print(f"{it['name']} ({it['gb']} GB): {it['archived']} -> {it['dest']}"
+                  + (f"\n    VOD -> {it['vod_dest']}" if it.get("vod_dest") else ""))
+            if it.get("warning"):
+                print("    warning:", it["warning"])
+        print(f"to copy: {r['copy_gb']} GB; archive free: {r.get('archive_free_gb', '?')} GB")
+        if r["dry_run"]:
+            print("dry run: nothing copied (use --go)")
+        else:
+            print("OK" if r["ok"] else "PROBLEMS:\n  " + "\n  ".join(r["problems"]))
+            for d in r.get("deleted", []):
+                print("deleted", d)
+            if r.get("not_deleted"):
+                print(r["not_deleted"])
+            if not r["ok"]:
+                raise SystemExit(1)
+    elif a.cmd == "restore":
+        from . import storage
+        r = storage.restore(a.name, with_vod=not a.no_vod)
+        print(("OK " if r["ok"] else "PROBLEMS ") + r["to"] + (f"\n  VOD: {r['vod']}" if r["vod"] else ""))
+        if not r["ok"]:
+            raise SystemExit("\n".join(r["problems"]))
     elif a.cmd == "ui":
         from .webui.server import serve
         serve(a.root, a.port, not a.no_open)
