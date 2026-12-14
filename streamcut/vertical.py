@@ -27,7 +27,7 @@ import numpy as np
 from .audio import exact_length, loudnorm, piece_audio
 from .censor import blur_filter, force_split, output_ranges, pad_box, piece_windows
 from .config import CANVAS_H, CANVAS_W, Layout
-from .analyze import refine_long_words
+from .analyze import mix_quiet, refine_long_words
 from .faces import crop_x
 from .media import ffmpeg, filter_script_args, wav_levels
 from .subtitles import vertical_ass
@@ -155,6 +155,17 @@ def chronology_problems(segs) -> list[str]:
     return out
 
 
+def clip_cut(clip: dict, words: list, mic_wav: str | None = None, src: str | None = None,
+             mix_track: int = 0) -> tuple:
+    """(words, segs): the words with long ones trimmed to their voice (mic track) and the clip's cut in VOD
+    time (trimmed to the speech, split at long pauses and at pauses where the mix is silent, whole frames).
+    Rendering and verification must both use this one."""
+    words = refine_long_words(words, mic_wav, ranges=clip["segs"])     # pauses hidden inside long words
+    keep = clip.get("keep", [])
+    quiet = mix_quiet(src, mix_track, clip["segs"], words, keep)       # pauses the game doesn't cover
+    return words, quantize(tighten(clip["segs"], words, keep, clip.get("sub_from", 0), quiet=quiet))
+
+
 def render_clip(src: str, clip: dict, words: list, mic_wav: str, out: str, layout: Layout,
                 faces: dict | None = None, work: str | None = None) -> str:
     """Render one clip to the file `out`.
@@ -166,8 +177,7 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out: str, layou
     (music_ranges: copyrighted music -> mic + game turned down; viewer_count: the scene's viewer counter;
     style v04 and its fields: see style_v04.py; the style defaults to the creator profile's)
     """
-    words = refine_long_words(words, mic_wav, ranges=clip["segs"])     # pauses hidden inside long words
-    segs = quantize(tighten(clip["segs"], words, clip.get("keep", []), clip.get("sub_from", 0)))
+    words, segs = clip_cut(clip, words, mic_wav, src, layout.audio_mix_track)
     dur = n_frames(sum(b - a for a, b in segs)) / FPS
     cam_mode = clip.get("mode") == "cam"
     from . import creator
@@ -310,11 +320,13 @@ def write_description(clip: dict, video: str) -> str | None:
     return path
 
 
-def music_silences(clip: dict, words: list) -> list:
-    """Output-time spans where the game is turned down: a pause there is a real silence, on purpose."""
+def music_silences(clip: dict, words: list, mic_wav: str | None = None, src: str | None = None,
+                   mix_track: int = 0) -> list:
+    """Output-time spans where the game is turned down: a pause there is a real silence, on purpose.
+    Same arguments as the render (clip_cut), so the spans line up with the rendered cut."""
     if not clip.get("music_ranges"):
         return []
-    segs = quantize(tighten(clip["segs"], words, clip.get("keep", []), clip.get("sub_from", 0)))
+    _, segs = clip_cut(clip, words, mic_wav, src, mix_track)
     return output_ranges(segs, clip["music_ranges"])
 
 
@@ -347,7 +359,8 @@ def render_all(clips_json: str, out_dir: str, layout: Layout, only: list | None 
         write_description(clip, path)
         done.append(path)
         if check:
-            rep = verify(path, allow_silence=music_silences(clip, words))
+            rep = verify(path, allow_silence=music_silences(clip, words, cfg["mic_wav"], cfg["src"],
+                                                            layout.audio_mix_track))
             record_verify(work, rep)
             print(rep.summary(), flush=True)
             if not rep.ok:

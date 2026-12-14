@@ -55,8 +55,9 @@ def _vod_list(x) -> list:
 
 
 def build(spec: dict, words: list, font: str = "Poppins", insert_durs: dict | None = None,
-          style: str | None = None) -> dict:
+          style: str | None = None, quiet=()) -> dict:
     """`insert_durs`: real insert lengths (insert_durations); they win over the spec's `dur`.
+    `quiet`: silent stretches of the mix in VOD time (analyze.mix_quiet); pauses on them are cut.
     `style`: "classic" (karaoke subtitles, stickers, camera pop-ups) or "v05" (camera card, one word at a
     time inside it, chat cards, chapter titles; no stickers); the spec's `style` wins."""
     import sys
@@ -104,7 +105,8 @@ def build(spec: dict, words: list, font: str = "Poppins", insert_durs: dict | No
             else:
                 a, b = r[0], r[1]
                 keep = len(r) > 2 and r[2] == "keep"
-                segs = [[a, b]] if keep else tighten([[a, b]], words, pad_in=0.12, pad_out=0.25, max_gap=max_gap)
+                segs = [[a, b]] if keep else tighten([[a, b]], words, pad_in=0.12, pad_out=0.25, max_gap=max_gap,
+                                                          quiet=quiet)
             segs = quantize(segs)                      # whole frames: video and audio stay together
             if not segs:
                 continue
@@ -248,21 +250,29 @@ def build(spec: dict, words: list, font: str = "Poppins", insert_durs: dict | No
 
 
 def build_file(spec_path: str, words_path: str, out_path: str, font: str = "Poppins",
-               assets: str | None = None, mic_wav: str | None = None) -> dict:
+               assets: str | None = None, mic_wav: str | None = None, src: str | None = None,
+               mix_track: int = 0) -> dict:
+    """`src` (the VOD) lets the plan cut short pauses where the mix is silent (`verify` rejects them);
+    without it they stay."""
     import sys
     spec = json.load(open(spec_path))
     import os
-    from ..analyze import refine_long_words
+    from ..analyze import mix_quiet, refine_long_words
     durs, warns = insert_durations(spec.get("inserts", {}), assets)
     mic = mic_wav or os.path.join(os.path.dirname(os.path.abspath(words_path)), "mic.wav")
     if not os.path.exists(mic):
         warns.append("no mic.wav next to the words: silences hidden inside long words can't be cut")
+    if not src:
+        warns.append("no source video: short pauses where the mix is silent can't be cut")
     for w in warns:
         print("warning:", w, file=sys.stderr)
     ranges = [r[:2] for ch in spec["chapters"] for r in ch["ranges"] if isinstance(r, list)]
     words = refine_long_words(json.load(open(words_path)), mic, ranges=ranges or None)
+    trimmed = [r[:2] for ch in spec["chapters"] for r in ch["ranges"]
+               if isinstance(r, list) and not (len(r) > 2 and r[2] == "keep")]
+    quiet = mix_quiet(src, mix_track, trimmed, words, max_gap=spec.get("max_gap", 0.7))
     from .. import creator
-    plan = build(spec, words, font, durs, style=creator.load().get("summary_style"))
+    plan = build(spec, words, font, durs, style=creator.load().get("summary_style"), quiet=quiet)
     json.dump(plan, open(out_path, "w"), ensure_ascii=False, indent=1)
     total = sum(c["dur"] for c in plan["chapters"])
     for c in plan["chapters"]:

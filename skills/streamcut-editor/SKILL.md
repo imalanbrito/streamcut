@@ -112,7 +112,8 @@ exists, open it instead of creating another.
 ## Writing segments
 
 - `segs` are VOD ranges played in order. Give **generous** ranges (±1 s around the speech): pauses and
-  silences inside are trimmed to the voice automatically, and segments are split at long pauses.
+  silences inside are trimmed to the voice automatically, and segments are split at long pauses (and at
+  shorter ones when the stream's audio is silent there, e.g. the game was muted).
 - Gameplay moments where nobody talks but something happens (a crash, a scare): put the segment index
   in `keep` so it is not trimmed.
 - `sub_from`: hide subtitles before a time (e.g. the mic picked up game dialogue or music).

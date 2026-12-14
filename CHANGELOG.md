@@ -22,6 +22,12 @@ Todos los cambios importantes. Las versiones siguen las etapas de [docs/ROADMAP.
   `"handle": false`.
 - La documentación está primero en español (`*.md`), con versiones en inglés (`*.en.md`).
 
+### Corregido
+- **Pausas cortas que `verify` rechazaba**: en un stream sin audio del juego, una pausa de ~0.7 s entre dos
+  palabras quedaba en silencio y el clip o el resumen no pasaban la verificación. Ahora, fuera de los tramos
+  `keep`, cada pausa de 0.45 s o más se compara con la mezcla del VOD y se corta si ahí no suena nada.
+  `streamcut summary plan` acepta `--src` (el VOD) para hacerlo también en el resumen.
+
 ## [0.4.0] — 2026-12-04
 
 ### Agregado

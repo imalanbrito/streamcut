@@ -21,6 +21,12 @@ All notable changes. Versions follow the milestones in [docs/ROADMAP.md](docs/RO
   (`tag` / `fixed` / `off`), `handle_seconds`, `handle_outro`; per clip, `"handle": false`.
 - Documentation in Spanish first (`*.md`), with English versions (`*.en.md`).
 
+### Fixed
+- **Short pauses that `verify` rejected**: on a stream without game audio, a ~0.7 s pause between two words
+  stayed silent and the clip or the summary failed verification. Now, outside `keep` segments, every pause of
+  0.45 s or more is checked against the VOD's mix and cut if nothing sounds there. `streamcut summary plan`
+  takes `--src` (the VOD) to do this in the summary too.
+
 ## [0.4.0] — 2026-12-04
 
 ### Added

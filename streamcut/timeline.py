@@ -4,12 +4,34 @@ from __future__ import annotations
 import re
 
 
-def tighten(segs, words, keep=(), sub_from=0.0, pad_in=0.12, pad_out=0.22, max_gap=0.9):
+QUIET_GAP = 0.45     # shortest pause between words that is checked against `quiet`
+QUIET_LEN = 0.5      # shortest silent stretch that forces a cut (verify flags 0.6 s)
+QUIET_KEEP = 0.15    # silence left on each side of a cut made at a silent stretch
+
+
+def quiet_split(prev: dict, nxt: dict, quiet) -> tuple | None:
+    """The silent stretch [q0, q1] (VOD time) that sits in the pause between words `prev` and `nxt`, or
+    None. It must touch the pause and last >= QUIET_LEN inside [prev start, next end]: Whisper often puts
+    word edges inside the silence, so the stretch may run into the words."""
+    if nxt["s"] - prev["e"] < QUIET_GAP:
+        return None
+    for q0, q1 in quiet:
+        if q0 < nxt["s"] and q1 > prev["e"] and min(q1, nxt["e"]) - max(q0, prev["s"]) >= QUIET_LEN:
+            return (max(q0, prev["s"]), min(q1, nxt["e"]))
+    return None
+
+
+def tighten(segs, words, keep=(), sub_from=0.0, pad_in=0.12, pad_out=0.22, max_gap=0.9, quiet=()):
     """Cut dead air.
 
     Each [a, b] segment is trimmed to the speech it contains and split wherever the speaker
     pauses longer than `max_gap` seconds. Segments whose index is in `keep` (gameplay moments
     where nobody talks but something happens) are left untouched.
+
+    `quiet`: [q0, q1] stretches (VOD time) where the published mix is silent (analyze.mix_quiet). A
+    shorter pause that falls on one is cut too, leaving QUIET_KEEP s of it on each side (so the pieces end
+    up >= 0.2 s apart and are not merged back): the game's sound usually fills those pauses, but when it is
+    muted they become silences that `verify` rejects.
     """
     out = []
     for k, (a, b) in enumerate(segs):
@@ -17,15 +39,20 @@ def tighten(segs, words, keep=(), sub_from=0.0, pad_in=0.12, pad_out=0.22, max_g
         if k in keep or not ws:
             out.append([a, b])
             continue
-        groups, cur = [], [ws[0]]
+        groups, cur, cut = [], [ws[0]], None   # groups: (words, silent stretch before, after)
         for w in ws[1:]:
-            if w["s"] - cur[-1]["e"] > max_gap:
-                groups.append(cur)
-                cur = []
+            q = None if w["s"] - cur[-1]["e"] > max_gap else quiet_split(cur[-1], w, quiet)
+            if q or w["s"] - cur[-1]["e"] > max_gap:
+                groups.append((cur, cut, q))
+                cur, cut = [], q
             cur.append(w)
-        groups.append(cur)
-        for g in groups:
+        groups.append((cur, cut, None))
+        for g, q_in, q_out in groups:
             s0, e0 = max(a, g[0]["s"] - pad_in), min(b, g[-1]["e"] + pad_out)
+            if q_in:       # into the word if it is silent there, but keep some of it
+                s0 = max(s0, min(q_in[1] - QUIET_KEEP, g[0]["e"] - 0.1))
+            if q_out:
+                e0 = min(e0, max(q_out[0] + QUIET_KEEP, g[-1]["s"] + 0.1))
             if e0 - s0 > 0.25:
                 out.append([round(s0, 3), round(e0, 3)])
     # Merge pieces that end up touching. Only merge forward in time: segments may be

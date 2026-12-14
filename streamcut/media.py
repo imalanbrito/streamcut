@@ -52,6 +52,17 @@ def extract_track(src: str, track: int, out_wav: str, rate: int = 16000) -> None
     ffmpeg("-i", src, "-vn", "-map", f"0:a:{track}", "-ac", "1", "-ar", str(rate), out_wav)
 
 
+def read_track(src: str, track: int, a: float, b: float, rate: int = 16000) -> np.ndarray:
+    """Mono samples (float, -1..1) of audio track `track` of `src` from `a` to `b` seconds. Empty if the
+    file has no such track or ffmpeg fails."""
+    p = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{a:.3f}", "-t", f"{max(b - a, 0):.3f}",
+                        "-i", src, "-map", f"0:a:{track}", "-ac", "1", "-ar", str(rate), "-f", "s16le", "-"],
+                       capture_output=True)
+    if p.returncode:
+        return np.zeros(0, np.float32)
+    return np.frombuffer(p.stdout, np.int16).astype(np.float32) / 32768
+
+
 def read_wav(path: str) -> tuple[np.ndarray, int]:
     w = wave.open(path)
     a = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768

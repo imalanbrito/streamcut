@@ -112,7 +112,7 @@ def validate_segs(segs, vod_dur: float | None = None) -> list:
 
 CLIP_FIELDS = {"title", "segs", "keep", "sub_from", "mode", "layout", "blur_ranges", "music_ranges", "kind", "n",
                "cam_x", "description", "viewer_count", "style", "chat_cards", "bw_ranges", "key_words",
-               "face_ranges", "handle", "caption_mode", "sfx"}
+               "face_ranges", "handle", "caption_mode", "sfx", "game_view"}
 
 
 def next_id(clips: list, kind: str | None) -> str:
@@ -537,7 +537,8 @@ class Project:
         json.dump(spec, open(self.spec_path, "w"), ensure_ascii=False, indent=1)
         err = io.StringIO()
         with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
-            plan = build_file(self.spec_path, self.words_path, self.plan_path, self.layout.font, self.assets)
+            plan = build_file(self.spec_path, self.words_path, self.plan_path, self.layout.font, self.assets,
+                              src=self.src, mix_track=self.layout.audio_mix_track)
         chapters = [{"id": c["id"], "title": c["title"], "dur": c["dur"],
                      "cuts": sum(len(i["segs"]) for i in c["items"]),
                      "transitions": sum(1 for i in c["items"] if i["trans"])} for c in plan["chapters"]]
@@ -602,7 +603,8 @@ class Project:
         path = render_clip(self.src, clip, self.words(), self.mic_wav, os.path.join(self.out, names[clip_id]),
                            self.layout, faces, self.work)
         from .vertical import music_silences, write_description
-        rep = verify(path, allow_silence=music_silences(clip, self.words()))
+        rep = verify(path, allow_silence=music_silences(clip, self.words(), self.mic_wav, self.src,
+                                                        self.layout.audio_mix_track))
         record_verify(self.work, rep)
         desc = write_description(clip, path)
         return {"file": path, "description_file": desc, "ok": rep.ok, "video_s": round(rep.video, 2), "audio_s": round(rep.audio, 2),

@@ -18,7 +18,16 @@ Motor open-source que convierte VODs largos de stream (OBS) en:
 donde el usuario da instrucciones y un agente edita → **skill** con el criterio editorial.
 Hoy el modo es *streamer*; después vendrán vlog, podcast y tutorial (ver `docs/ROADMAP.md` §6).
 
-## Estado actual (léelo) — actualizado 2026-12-04 (v0.4, v0.4.1 y v0.5 hechas, ver abajo)
+## Estado actual (léelo) — actualizado 2026-12-13
+
+- **Siguiente trabajo: v0.7** (5 mejoras, sección "v0.7 — mejoras pendientes" abajo). La vista completa
+  `game_view: "fit"` ya está en el código **sin commit** (`style_v04.py`, `project.py`, `mcp_server.py`,
+  `tests/test_v04.py`).
+- **v0.6 hecha** (commit `fa33572`): efectos de sonido en clips (`sfx`, `handle_sfx`, `sfx_dir` del perfil),
+  subtítulos que siguen la cara en los verticales (`caption_mode: "face"`), contador nítido aunque se desenfoque el
+  juego, `chat_blur_ranges` y resumen sin títulos de capítulo (`summary_titles: false`).
+- v0.4, v0.4.1 y v0.5 hechas (ver abajo). Lo que sigue en esta sección es el estado de la v0.2/v0.3 y se conserva
+  como historia.
 
 - `streamcut/` es la **v0.2** (en `main`): clips y compilados corren de punta a punta con el CLI sobre
   el VOD del día 6 y coinciden con lo entregado con legacy (duraciones ±0.02 s, cortes, subtítulos,
@@ -54,6 +63,155 @@ transcripción, perfil de OBS) vive en **su perfil de creador** `~/.streamcut/cr
 configuración va al perfil de creador (o al perfil de OBS) y el texto genérico va en la skill. Ejemplos de otros
 creadores: `examples/creators/`; `tests/test_creator.py` prueba de punta a punta un segundo creador (inglés,
 otra escena de OBS, otras carpetas). Este CLAUDE.md sí puede tener datos del autor (es su guía de desarrollo).
+
+## v0.7 — mejoras pendientes (2026-12-13) — trabajar en este orden
+
+Salieron de editar los streams del 2026-12-10 (reacción a los Game Awards) y del 2026-12-11 (GTA VI día 15), ya con la
+v0.6 por MCP. Todas obligaron a parches a mano. **Cómo trabajarlas desde VS Code (Claude Code):**
+
+- Una mejora por rama/commit (el autor hace los commits; no hagas push sin que lo pida). Antes de empezar: `pytest -q`
+  en verde con el `.venv` de la Mac (la VM de Cowork no tiene pytest; ahí se usó un stub, así que **hay que correr el
+  pytest real**).
+- Cada mejora lleva sus tests sin media (fixtures JSON o clips sintéticos `lavfi`) y actualiza `docs/MCP.md` +
+  `docs/MCP.en.md`, `docs/ARCHITECTURE.md`, `docs/CREATOR*.md` si toca el perfil, y la skill
+  (`skills/streamcut-editor/SKILL.md`) si cambia una tool o un campo de clip.
+- Nada personal en el código (rutas del disco, nombres de carpetas por mes en español): va al perfil de creador.
+- Al terminar, **reiniciar Claude Desktop (Cmd+Q)** para que el servidor MCP cargue el código nuevo
+  (`project_status` avisa `server_outdated`).
+- Proyectos para probar con datos reales (en la Mac): `~/Desktop/Streams/Clips/2026-12-10 The Game Awards 2026 (reaccion)/`
+  y `~/Desktop/Streams/Clips/2026-12-11 GTA VI dia 15 (hoy todo me fallo)/` (VODs en `~/Desktop/Streams/VODs/`).
+
+### 1. [x] Pausas que `tighten` deja y `verify` rechaza (bug)
+
+**Qué pasó:** clip 01 del día 15 y su resumen fallaron `verify` con "silence 36.85-37.74s (0.90s)" y
+"silence 105.61-106.48s (0.87s)". La frase "hoy me está fallando todo, a ver … según yo" tiene una pausa de 0.66 s entre
+"ver" (fin 3912.10) y "según" (inicio 3912.76) — menor que `max_gap`, así que no se parte —, y ese día el stream **no
+tenía audio del juego**, así que la mezcla quedó en silencio. Se arregló a mano cortando el segmento en 3911.6.
+
+**Causa:** `timeline.tighten(max_gap=0.9)` en clips y `max_gap` 0.7 del spec en `summary/plan.py` dejan pausas que
+`verify` (`silencedetect=n=-45dB:d=0.6`) marca como error en cuanto el juego no suena. Normalmente el audio del juego
+tapa la pausa y por eso no había salido antes.
+
+**Arreglo propuesto** (`streamcut/timeline.py`, `streamcut/vertical.py`, `streamcut/summary/plan.py`, quizá
+`streamcut/analyze.py`): conservar `max_gap` (el ritmo natural), pero dentro de los segmentos **que no son `keep`** medir
+el volumen de la **mezcla** (pista `audio_mix_track`) en cada hueco entre palabras ≥ ~0.45 s; si está bajo -45 dB
+durante ≥ 0.5 s, partir ahí (igual que una pausa larga). Reutilizar la medición de `refine_long_words`. Fuera de los
+`keep` nunca debe quedar un silencio que `verify` rechace. Aplicarlo igual en clips (`render_clip` y v04) y resumen.
+
+**Tests:** palabras sintéticas con un hueco de 0.66 s y mezcla en silencio → se parte; mismo hueco con mezcla con
+sonido → no se parte; en un `keep` → no se parte. **Listo cuando** clip 01 del día 15 con el segmento original
+`[3906.2, 3914.4]` pasa `verify`.
+
+**Hecho (2026-12-13), notas:** `analyze.mix_quiet` lee la pista `audio_mix_track` del VOD (ffmpeg, solo los segmentos
+no `keep` que tienen una pausa entre 0.45 s y `max_gap`) y busca tramos ≥ 0.5 s con pico bajo -42 dB (`quiet_runs`;
+pico y no RMS porque `silencedetect` corta el silencio en la primera muestra fuerte; -42 y no -45 porque `loudnorm`
+puede subir un poco un tramo bajo). `timeline.tighten(..., quiet=)` parte ahí y deja 0.15 s de silencio de cada lado;
+puede entrar en una palabra si ahí no suena (Whisper puso "según" en 3912.76 y la voz vuelve en 3913.05), dejando
+≥ 0.1 s de la palabra. `vertical.clip_cut` es el único corte de clips (render, v04, `music_silences`/`verify`; antes
+`music_silences` no pasaba por `refine_long_words`). Resumen: `build_file(src=, mix_track=)`, `plan_summary` lo pasa
+solo, CLI `summary plan --src`. Día 15 con el segmento original (en el scratchpad): clip 01 parte en 3912.32 → 3912.90,
+52.17 s video = audio, `verify` OK; capítulo 07 del resumen parte en 3912.35 → 3912.9, 21.43 s, `verify` OK. Sin el
+arreglo, el test sintético reproduce el error ("silence 1.82-2.73s (0.90s)"). Tests en `tests/test_v07.py`.
+
+### 2. [ ] Cambios de escena dentro de un stream (cámara sola, cámara vacía)
+
+**Qué pasó (3 veces):**
+- Game Awards, final (VOD ≥ ~13700 s): cambió a la escena "solo cámara"; la tarjeta v04 recortó la caja de la facecam
+  de la escena normal y mostró **la cortina**. En esa escena además se leen usuarios del chat abajo.
+- Día 15, ~3596–3880 s: la cámara se congeló/apagó; la caja quedó vacía o con el menú del juego detrás, y la tarjeta
+  mostró **un cuadro vacío / "Modo foto"**. Luego volvió con la webcam (otro ángulo) dentro de la misma caja.
+- Día 15, final (~6540 s en adelante): escena "solo cámara"; en el resumen v05 la tarjeta salió **negra/vacía** con los
+  subtítulos encima. Se resolvió quitando esos capítulos a mano.
+
+**Arreglo propuesto** (`streamcut/faces.py`, `style_v04.py`, `summary/style_v05.py`, `mcp_server.py`): un análisis
+por segmento (a 2–4 fps, con YuNet, cacheado en `_trabajo/`) que clasifique cada tramo en: `normal` (cara dentro de la
+caja `cam`), `cam_only` (no hay cara en la caja pero sí una cara grande en el cuadro completo) y `no_cam` (no hay cara
+en ningún lado). Con eso:
+- v04: en `cam_only` usar un encuadre nuevo `C` (recorte vertical del cuadro completo siguiendo la cara, como el modo
+  `cam` clásico pero dentro del estilo v04, con subtítulos sobre el pecho); en `no_cam` forzar `S` sin tarjeta (solo
+  juego) o avisar.
+- v05: en `cam_only` el ítem se muestra a pantalla completa sin tarjeta; en `no_cam`, sin tarjeta.
+- `preview_range`, `add_clip`/`list_clips` y `plan_summary` devuelven un aviso por segmento ("segmento 4: escena sin
+  facecam") para que el agente lo vea **antes** de renderizar.
+- Opcional: caja `chat` de la escena "solo cámara" en el perfil de OBS (o detectar la escena por perfil) para poder
+  difuminar los usuarios ahí.
+
+**Tests:** la función de clasificación con detecciones sintéticas (listas de caras por cuadro); `frame_modes` con
+tramos `cam_only`. **Listo cuando** el capítulo final del día 15 se puede renderizar y se ve la cara a pantalla completa.
+
+### 3. [ ] Almacenamiento: revisar espacio y archivar al disco externo desde streamcut
+
+**Qué pasó:** la Mac llegó a 94 % (32 GB libres, `Streams` = 209 GB). El autor pidió que en cada stream se revise el
+espacio y que lo grabado y editado se mueva a su disco externo, en una carpeta raíz con subcarpetas por mes. Se hizo con
+Finder a mano (la VM de Cowork no puede montar el disco): reorganizar por mes, copiar 238 GB, comparar tamaños y número
+de elementos, y luego borrar con permiso. Al día siguiente hubo que **traer de vuelta** un VOD y un proyecto para
+re-renderizar.
+
+Estructura acordada en el disco (raíz configurable):
+```
+<archive_root>/
+  LEEME - ….txt
+  2026-11 Noviembre/  VODs/ (+ Pruebas cortas)  Clips/  Clips estilo nuevo (v0.4)/
+  2026-12 Diciembre/  VODs/  Clips/  Clips estilo nuevo (v0.4)/
+  Otros/outputs/
+```
+Las rutas de los proyectos son relativas (`_trabajo/../../../VODs/…`), así que un proyecto sigue encontrando su VOD
+si VODs y Clips quedan en la misma carpeta del mes.
+
+**Arreglo propuesto** (módulo nuevo `streamcut/storage.py`, CLI `streamcut storage` / `streamcut archive`, tools MCP):
+- `storage_status()`: espacio libre del disco de `clips_root`, tamaño de `Streams` por carpeta y por mes, si el disco
+  de archivo está conectado y su espacio libre. Aviso si queda menos de `storage_warn_gb` (perfil, p. ej. 60).
+- `archive(month=None, dry_run=True, delete_source=False)`: copia VODs y proyectos del mes (o todos los terminados) a
+  `<archive_root>/<archive_month_pattern>/…`, verifica **tamaño de cada archivo y número de archivos** (ignorar `.DS_Store`
+  y los `._*` AppleDouble de discos exFAT), escribe/actualiza el `LEEME`, y **solo borra el origen con
+  `delete_source=True`** y después de verificar. No borra nunca las herramientas (`sfx_dir`, carpeta de assets, modelos).
+  Trabajo en segundo plano (job) con progreso; reanudable.
+- `restore(project)`: trae de vuelta un proyecto y su VOD para re-editar (lo que se hizo a mano el 2026-12-11).
+- Si un proyecto ya existe en el archivo y el local es más nuevo, reemplazarlo (hoy pasa con los Game Awards: en el disco
+  quedó la versión con la vista recortada).
+- Perfil de creador: `archive_root` (el del autor: `/Volumes/HDD Externo/STREAMS ALANBRITO`), `archive_month_pattern`
+  (el del autor: `"{yyyy}-{mm} {month_name}"` con nombres de mes en español), `storage_warn_gb`. Nada de esto en el código.
+- Skill: al terminar cada stream, llamar `storage_status` y proponer `archive` si hace falta.
+
+**Tests:** con carpetas temporales (sin media real): dry-run lista lo correcto, la verificación detecta un archivo
+truncado, no borra si algo no coincide, `restore` deja el proyecto abriendo su VOD.
+
+### 4. [ ] Avisar cuando el perfil de OBS no coincide con el VOD
+
+**Qué pasó:** el proyecto de los Game Awards se abrió con `obs_profile` del creador (`escena-2026-11-29`, cámara
+`[358, 276, 60, 662]`) aunque esa noche la escena era otra (cámara `[544, 396, 0, 540]`, perfil
+`escena-2026-12-10-reaccion` detectado después). Se renderizaron clips con la caja equivocada y luego hubo que cambiar
+`project.json` a mano con `sed`.
+
+**Arreglo propuesto** (`mcp_server.open_project`, `project.py`, `faces.py`): al abrir un proyecto nuevo, muestrear
+~10 cuadros, detectar la cara (YuNet) y comprobar que cae dentro de la caja `cam` del perfil con un tamaño razonable; si
+no, devolver `layout_warning` con la sugerencia ("corre detect_layout" o el perfil guardado que sí coincide). Tool nueva
+`set_layout(name)` para cambiar el perfil de un proyecto sin editar archivos (los clips renderizados siguen igual).
+
+**Tests:** la comprobación con detecciones sintéticas (cara dentro / fuera / sin cara); `set_layout` actualiza
+`project.json` con ruta válida.
+
+### 5. [ ] Terminar la vista completa `game_view: "fit"` (reacciones)
+
+**Ya hecho (2026-12-11, sin commit):** `style_v04.py` (`FIT_*`, `fit_cam_box`, `compose_fit`, `face_on_screen(…, fit)`),
+`project.py` (`game_view` en `CLIP_FIELDS`), `mcp_server.add_clip(game_view=…)`, test
+`tests/test_v04.py::test_game_view_fit_geometry`. Vertical 1080×1920: cara arriba (1080×1060; `Z` = ventana que sigue
+la cara, `S` = caja de cámara completa centrada), línea blanca y **el cuadro completo del stream 16:9 a todo lo ancho**
+(1080×608 en y = 1064) sobre una copia difuminada y oscurecida de sí mismo. Se pidió porque en los clips de reacción
+(tráileres, la orquesta) el recorte 9:16 dejaba el contenido "fuera de toma". Los 6 clips de los Game Awards se
+re-renderizaron así y pasaron `verify`. También se puede poner por defecto en el perfil (`game_view`).
+
+**Falta:**
+- **La cámara chica duplicada** dentro del panel 16:9 (la caja de la facecam y el contador de la escena se ven en el
+  cuadro completo). Taparla: difuminar o rellenar las cajas `cam` y `viewer_count` del perfil dentro del panel.
+- Documentar `game_view` en `docs/MCP.md`/`.en.md`, `docs/ARCHITECTURE.md`, `docs/CREATOR.md`/`.en.md` (valor por
+  defecto en el perfil) y la skill (cuándo usarlo: reacciones a tráileres, shows o cualquier cosa donde importa toda la
+  pantalla; en gameplay normal no, porque el chat de la escena se vería).
+- Revisar `update_clip` (docstring) y que `null` quite el campo.
+- Correr el `pytest` real y hacer commit.
+
+**Tests:** geometría (ya está); que el panel tenga las cajas tapadas (cuadro sintético con un color en la caja `cam`).
+
 
 ## v0.4.1 — usuario del canal menos invasivo (2026-12-04)
 
@@ -445,6 +603,8 @@ Clip con mejor resultado: *"En búsqueda del taconcito en GTA VI"* — 78K vista
 
 ## Siguientes pasos sugeridos
 
+0. **v0.7** (sección "v0.7 — mejoras pendientes", arriba): pausas vs `verify`, cambios de escena, almacenamiento y
+   archivo al disco externo, aviso de perfil de OBS equivocado y terminar `game_view: "fit"`.
 1. Terminar la checklist de la v0.2 (arriba). Después, portar el resto de la lista anterior con tests.
 2. ✅ Perfiles asistidos: `streamcut profile <VOD> --name X` / MCP `detect_layout` (caja de facecam + pistas de
    audio, vista previa) → `~/.streamcut/profiles/X.json`, usable como `--layout X`. Perfil del autor:

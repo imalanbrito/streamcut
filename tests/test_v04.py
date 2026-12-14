@@ -209,3 +209,14 @@ def test_sfx_events_and_lookup(tmp_path):
     assert ev == [(0.3, "pop", 0.5, None), (5.0, "bonk", 0.4, None), (10.0, "vine boom", 0.3, None),
                   (13, "pop", 0.5, None)]
     assert sfx_events(segs, {}, {"handle": "me", "handle_sfx": "pop", "handle_mode": "fixed"}, [(0, 15)]) == []
+
+
+def test_game_view_fit_geometry():
+    from streamcut import style_v04 as v
+    w, h, x, y = v.fit_cam_box(408.0, 297.0)
+    assert w == v.WO and 0 < h <= v.FIT_TOP and y == (v.FIT_TOP - h) // 2
+    assert v.FIT_GAME_Y + v.FIT_GAME_H <= v.HO and v.FIT_GAME_H == round(v.WO * 9 / 16)
+    (fx, fy, fh), box = v.face_on_screen("Z", 200.0, 120.0, 60.0, 408.0, 297.0, fit=True)
+    assert box == (v.WO, v.FIT_TOP, 0, 0) and 0 <= fx <= v.WO and 0 <= fy <= v.FIT_TOP
+    (_x, sy, _h), sbox = v.face_on_screen("S", 200.0, 120.0, 60.0, 408.0, 297.0, fit=True)
+    assert sbox[3] <= sy <= sbox[3] + sbox[1]

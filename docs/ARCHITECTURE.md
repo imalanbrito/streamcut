@@ -9,6 +9,7 @@ recording.mp4 (OBS, multitrack audio)
    │
    ├─ clips.json ──► vertical.render_clip ──► 1080×1920 clips
    │                   tighten (cut pauses) → exact-length pieces → layout graph + ASS subtitles
+                   (vertical.clip_cut: the one cut both the render and verify use)
    │
    └─ summary spec ─► summary.plan (EDL in output time)
                         ├─► summary.render  ──► 1920×1080 video (chapters → join)
@@ -120,6 +121,12 @@ Per chapter: `items` (pieces in order, transition type, J-cut flag, output start
 * Every render is verified (`streamcut/verify.py`): video and audio durations within one frame (the
   audio measured as decoded samples, not the container's duration), no `silencedetect=n=-45dB:d=0.6`
   silence, and a full error-free decode.
+* `tighten` keeps each segment's speech and splits it at pauses longer than `max_gap` (0.9 s in clips,
+  the spec's 0.7 s in the summary). Shorter pauses (≥ 0.45 s) are split too when the published mix is
+  silent there (`analyze.mix_quiet`: peak under -42 dB for ≥ 0.5 s, read from `audio_mix_track` of the
+  VOD), leaving 0.15 s of silence on each side; the game's sound usually fills those pauses, but on a
+  stream with the game muted they are silences `verify` rejects. `keep` segments are never split. The
+  summary plan needs the VOD for this (`summary plan --src`; `plan_summary` passes it).
 * Segments are quantized to whole frames after `tighten` (`timeline.quantize`); each piece is cut by
   frame count (`setpts=PTS-STARTPTS,fps=60,trim=end_frame=N`) with its audio cut to N/60 s, and the
   joined video is renumbered (`setpts=N/(60*TB)`), so cuts never add up to an A/V offset.

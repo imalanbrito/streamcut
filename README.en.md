@@ -170,7 +170,7 @@ streamcut clips "$OUT/_trabajo/clips.json" --out "$OUT"       # renders and veri
 The supercut summary and the editable project:
 
 ```bash
-streamcut summary plan   summary.json --words "$OUT/_trabajo/words.json" --out plan.json
+streamcut summary plan   summary.json --words "$OUT/_trabajo/words.json" --src "$SRC" --out plan.json
 streamcut summary render plan.json --src "$SRC" --assets assets --work work --out summary.mp4
 streamcut summary export plan.json --format fcpxml --spec summary.json --words "$OUT/_trabajo/words.json" \
           --src "$SRC" --assets assets --out "Final Cut/summary.fcpxml"      # or --format xmeml

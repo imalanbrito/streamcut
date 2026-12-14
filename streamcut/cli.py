@@ -100,6 +100,7 @@ def main(argv=None):
     sp.add_argument("--words", required=True)
     sp.add_argument("--out", required=True)
     sp.add_argument("--assets", help="folder with the inserts (memes): their real length replaces the spec's dur")
+    sp.add_argument("--src", help="the VOD: short pauses where its mix is silent are cut (verify rejects them)")
     sr = ss.add_parser("render")
     sr.add_argument("plan")
     sr.add_argument("--src", required=True)
@@ -236,7 +237,7 @@ def main(argv=None):
     elif a.cmd == "summary":
         if a.step == "plan":
             from .summary.plan import build_file
-            build_file(a.spec, a.words, a.out, layout.font, a.assets)
+            build_file(a.spec, a.words, a.out, layout.font, a.assets, src=a.src, mix_track=layout.audio_mix_track)
         elif a.step == "render":
             from .summary.render import render
             render(a.plan, a.src, a.work, a.out, layout, a.assets, a.chapters, check=not a.no_verify)

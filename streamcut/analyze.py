@@ -1,11 +1,13 @@
 """Find candidate highlight moments from microphone loudness and the transcript."""
 from __future__ import annotations
 
+import functools
 import json
+import os
 
 import numpy as np
 
-from .media import levels_db, read_wav
+from .media import levels_db, read_track, read_wav
 
 
 def candidates(mic_wav: str, words_json: str | None = None, top: int = 25, min_sep: float = 45.0,
@@ -88,3 +90,56 @@ def refine_long_words(words: list, mic_wav: str | None, max_len: float = 1.2, st
         s0, e0 = span
         out.append(dict(x, s=round(max(x["s"], x["s"] + s0 - pad), 3), e=round(min(x["e"], x["s"] + e0 + pad), 3)))
     return out
+
+
+QUIET_DB = -42.0     # peak level under which the mix counts as silent; verify uses -45 dB on the final
+                     # audio, and loudnorm can lift a quiet stretch a few dB, hence the margin
+
+
+def quiet_runs(samples, rate: int, t0: float = 0.0, step: float = 0.05, floor_db: float = QUIET_DB,
+               min_len: float = 0.5) -> list:
+    """[a, b] stretches (seconds, from `t0`) at least `min_len` long where the peak level stays under
+    `floor_db`, measured in windows of `step` s. Peak, not RMS: silencedetect ends a silence at the first
+    loud sample."""
+    k = max(int(step * rate), 1)
+    n = len(samples) // k
+    if not n:
+        return []
+    peak = 20 * np.log10(np.abs(np.asarray(samples[: n * k])).reshape(n, k).max(1) + 1e-9)
+    out, start = [], None
+    for i, v in enumerate(list(peak) + [0.0]):              # sentinel closes a trailing run
+        if v < floor_db and start is None:
+            start = i
+        elif v >= floor_db and start is not None:
+            if (i - start) * step >= min_len - 1e-9:
+                out.append([round(t0 + start * step, 3), round(t0 + i * step, 3)])
+            start = None
+    return out
+
+
+def has_short_pause(ws: list, lo: float, hi: float) -> bool:
+    """Is there a pause between consecutive words lasting between `lo` and `hi` seconds?"""
+    return any(lo <= b["s"] - a["e"] <= hi for a, b in zip(ws, ws[1:]))
+
+
+def mix_quiet(src: str | None, track: int, segs, words: list, keep=(), max_gap: float = 0.9) -> list:
+    """Silent stretches of the published mix (VOD time) inside the segments `tighten` will trim (not the
+    `keep` ones) and that have a pause shorter than `max_gap` it would otherwise leave in. One ffmpeg read
+    per segment that needs it; nothing without a source."""
+    from .timeline import QUIET_GAP
+    if not src or not os.path.exists(src):
+        return []
+    out = []
+    for k, (a, b) in enumerate(segs):
+        if k in keep:
+            continue
+        ws = sorted((w for w in words if a - 0.05 <= w["s"] < b), key=lambda w: w["s"])
+        if has_short_pause(ws, QUIET_GAP, max_gap):
+            out += _quiet_in(src, track, round(a, 3), round(b, 3))
+    return out
+
+
+@functools.lru_cache(maxsize=512)
+def _quiet_in(src: str, track: int, a: float, b: float) -> tuple:
+    rate = 16000
+    return tuple(tuple(r) for r in quiet_runs(read_track(src, track, a, b, rate), rate, a))

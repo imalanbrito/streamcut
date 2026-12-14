@@ -50,6 +50,12 @@ PUNCH_FRAMES, PUNCH = 9, 0.06
 MAX_WORD, LAST_WORD = 0.9, 0.6
 CAPTION_SIZE, CARD_SIZE, PILL_SIZE = 104, 50, 44
 _PUNCT = ",.;:¡!¿?…\"'«»()"
+# game_view "fit" (reactions to trailers, shows...): the whole 16:9 stream frame at full width under the face,
+# over a blurred copy of itself, so nothing of what is on screen is cropped away.
+FIT_TOP = 1060                       # face area height (Z: face window; S: whole cam box, centred in it)
+FIT_GAME_Y = FIT_TOP + 4             # top of the 1080x608 game panel (a 4 px white line above it)
+FIT_GAME_H = 608
+FIT_CARD_Y = FIT_GAME_Y + FIT_GAME_H + 24   # chat cards under the game panel
 
 
 # ------------------------------------------------------------------------------- pure helpers
@@ -115,10 +121,23 @@ def punch_scale(modes: list, f: int) -> float:
     return 1.0
 
 
-def face_on_screen(mode: str, fx: float, fy: float, fh: float, cam_w: float, cam_h: float) -> tuple:
+def fit_cam_box(cam_w: float, cam_h: float) -> tuple:
+    """game_view "fit", S: the whole cam box at full width, centred in the face area (w, h, x, y)."""
+    h = int(min(FIT_TOP, WO * cam_h / cam_w))
+    return (WO, h, 0, (FIT_TOP - h) // 2)
+
+
+def face_on_screen(mode: str, fx: float, fy: float, fh: float, cam_w: float, cam_h: float,
+                   fit: bool = False) -> tuple:
     """(x, y, height) of the tracked face in the output frame, and the box it is shown in (w, h, x, y):
     the card (S) or the face area (Z). fx, fy, fh are in cam-box pixels."""
-    if mode == "S":
+    if fit and mode == "S":
+        box = fit_cam_box(cam_w, cam_h)
+        x0, y0, w, h = 0.0, 0.0, cam_w, cam_h
+    elif fit:
+        x0, y0, w, h = face_window(fx, fy, cam_w, cam_h, WO, FIT_TOP)
+        box = (WO, FIT_TOP, 0, 0)
+    elif mode == "S":
         x0, y0, w, h = card_window(fy, cam_w, cam_h, CARD[0] / CARD[1])
         box = (CARD[0], CARD[1], CARD[2], CARD[3])
     else:
@@ -492,7 +511,29 @@ def render(list_path: str, segs: list, words_out: list, clip: dict, layout: Layo
     def sharpen(img):
         return cv2.addWeighted(img, 1.6, cv2.GaussianBlur(img, (0, 0), 2.0), -0.6, 0)
 
+    fit = (clip.get("game_view") or prof.get("game_view") or "crop") == "fit"
+    fitbox = fit_cam_box(cw, ch)
+
+    def compose_fit(fr, mode, fxv, fyv):
+        small = cv2.resize(fr, (192, 108), interpolation=cv2.INTER_AREA)
+        bg = cv2.resize(cv2.GaussianBlur(small, (0, 0), 3), (int(HO * 16 / 9), HO), interpolation=cv2.INTER_LINEAR)
+        ox = (bg.shape[1] - WO) // 2
+        cv = (bg[:, ox:ox + WO].astype(np.float32) * 0.42).astype(np.uint8)
+        if mode == "S":
+            bw_, bh_, bx_, by_ = fitbox
+            crop = fr[int(cy):int(cy + ch), int(cx):int(cx + cw)]
+            cv[by_:by_ + bh_, bx_:bx_ + bw_] = sharpen(cv2.resize(crop, (bw_, bh_), interpolation=cv2.INTER_LANCZOS4))
+        else:
+            x0, y0, w, h = face_window(fxv, fyv, cw, ch, WO, FIT_TOP)
+            crop = fr[int(cy + y0):int(cy + y0 + h), int(cx + x0):int(cx + x0 + w)]
+            cv[0:FIT_TOP] = sharpen(cv2.resize(crop, (WO, FIT_TOP), interpolation=cv2.INTER_LANCZOS4))
+        cv[FIT_GAME_Y:FIT_GAME_Y + FIT_GAME_H] = cv2.resize(fr, (WO, FIT_GAME_H), interpolation=cv2.INTER_AREA)
+        cv2.line(cv, (0, FIT_TOP + 1), (WO, FIT_TOP + 1), (255, 255, 255), 4)
+        return cv
+
     def compose(fr, mode, fxv, fyv):
+        if fit:
+            return compose_fit(fr, mode, fxv, fyv)
         if mode == "S":
             gw, gh, gx, gy = B["game"]
             cv = cv2.resize(fr[int(gy):int(gy + gh), int(gx):int(gx + gw)], (WO, HO))
@@ -562,11 +603,12 @@ def render(list_path: str, segs: list, words_out: list, clip: dict, layout: Layo
             if span:
                 sc, al = tag_look(t, span, dur)
                 im = scaled(pill, sc)
-                blend(cv, im, (WO - im.shape[1]) // 2, int(TAG_Y[mode] - im.shape[0] / 2), TAG_ALPHA * al)
+                blend(cv, im, (WO - im.shape[1]) // 2, int((FIT_TOP if fit else TAG_Y[mode]) - im.shape[0] / 2),
+                      TAG_ALPHA * al)
         for s0, e0, img in card_imgs:
             if s0 <= t < e0:
                 im = scaled(img, pop_scale(t, s0, e0))
-                y = int(CARD_Y[mode] + 6 * math.sin(2 * math.pi * (t - s0) / 1.8) - (im.shape[0] - img.shape[0]) / 2)
+                y = int((FIT_CARD_Y if fit else CARD_Y[mode]) + 6 * math.sin(2 * math.pi * (t - s0) / 1.8) - (im.shape[0] - img.shape[0]) / 2)
                 blend(cv, im, (WO - im.shape[1]) // 2, y)
         while ci < len(caps) and caps[ci][1] <= t:
             ci += 1
@@ -574,14 +616,15 @@ def render(list_path: str, segs: list, words_out: list, clip: dict, layout: Layo
             s0, _e, text = caps[ci]
             img = g.word(text, is_key(text, keys))
             sc = pop_scale(t, s0)
-            wmax = 1000 if cap_mode == "fixed" else (CARD[0] if mode == "S" else WO) - 60
+            wmax = 1000 if cap_mode == "fixed" else (CARD[0] if mode == "S" and not fit else WO) - 60
             if img.shape[1] * sc > wmax:
                 sc *= wmax / (img.shape[1] * sc)
             im = scaled(img, sc)
             if cap_mode == "fixed":
-                blend(cv, im, (WO - im.shape[1]) // 2, int(CAPTION_Y[mode] - im.shape[0] / 2))
+                blend(cv, im, (WO - im.shape[1]) // 2,
+                      int((FIT_TOP - 160 if fit else CAPTION_Y[mode]) - im.shape[0] / 2))
             else:                                    # on the chest, following the head
-                face, box = face_on_screen(mode, fx[f], fy[f], fh[f], cw, ch)
+                face, box = face_on_screen(mode, fx[f], fy[f], fh[f], cw, ch, fit)
                 blend(cv, im, *word_on_face(box, face, (im.shape[1], im.shape[0]), s,
                                             bottom=40 if mode == "S" else 50))
         enc.stdin.write(cv.tobytes())
