@@ -76,6 +76,19 @@ and are rewritten), so a stream folder can be renamed (`rename_project`) and a m
 * `segs` are trimmed to speech automatically; indices in `keep` are left as they are (gameplay).
 * `sub_from` hides subtitles before that time (e.g. game music picked up by the mic).
 * `mode: "cam"` is for scenes where the whole frame is the camera.
+* Scene changes (`streamcut/scenes.py`, styles v04 and v05): each segment is sampled at 2 fps; a sample is
+  `normal` when YuNet finds a face in the facecam box or the box still correlates (≥ 0.5) with thumbnails of
+  the box taken where a face was found (24 frames spread over the VOD, plus the segment's own) — a streamer
+  looking down is still there; otherwise `cam_only` if there is a face ≥ 10 % of the frame height elsewhere,
+  else `no_cam`. Runs shorter than 4 s take their neighbours' label (a streamer leaning into the camera over a game close-up looks camera-only for a moment). Results
+  are cached per segment in `_trabajo/scenes.json`. v04 draws `cam_only` frames with framing `C` (a 9:16 crop
+  of the camera's lit area — the connected not-black region around the face — following the face tracked in
+  the whole frame, words on the chest, no viewer counter) and `no_cam` frames with `N` (the card framing
+  without the card). If the box never shows a face in the reference frames the check is skipped (everything
+  `normal`). `scene_check: false` on a clip (or in a summary spec) turns it off. The camera-only scene usually
+  has its own chat overlay: OBS profile `cam_only_chat` (canvas box) is always blurred in framing `C`, and in
+  summaries under the same rules as `chat` (`blur_chat`, `chat_blur_ranges`) where the camera fills the frame
+  (there the normal `chat` box is not blurred: it is not the chat in that scene).
 * `layout` overrides the automatic S/Z/G switching.
 
 ### summary spec
@@ -111,7 +124,10 @@ and are rewritten), so a stream folder can be renamed (`rename_project`) and a m
   effects, zooms, blur and music work as in classic. v05 fields (VOD time): `face_ranges` (the card grows to
   900 px for reactions and punchlines), `chat_cards` (`[["message", a, b], ...]`, top right of the card),
   `bw_ranges`, `key_words`; per chapter `"viewer_count": true` (the scene's counter top right, x1.5).
-  The editable projects mark the face ranges, chat cards and black and white stretches.
+  The editable projects mark the face ranges, chat cards and black and white stretches. With the VOD and the
+  OBS profile, `summary plan` checks every range for scene changes (see the clips' notes) and stores them in
+  the plan as `scenes`; v05 then shows camera-only stretches full screen (a 16:9 crop of the camera's lit area
+  following the face, words on the chest) and camera-off stretches without the card (words at the bottom).
 
 ### plan.json (EDL)
 Per chapter: `items` (pieces in order, transition type, J-cut flag, output start), `dur`, `fx`

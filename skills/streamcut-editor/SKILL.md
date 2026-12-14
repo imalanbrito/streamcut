@@ -92,6 +92,11 @@ exists, open it instead of creating another.
    users on screen, and copyrighted music (radio in a game, YouTube, a song the streamer names or sings
    along to). Fix nudity and names with `blur_ranges`; fix music with `music_ranges` (the game audio is
    turned down there and the voice kept). Move the segment only if neither works.
+   Read `scene_warnings` from `add_clip`/`list_clips` (and the text after `preview_range`): a
+   **camera-only scene** renders full screen following the face, **no camera** (off, frozen, an empty box)
+   renders the game without the camera card. Check those segments with `preview_range`; if the clip depends
+   on seeing the streamer there, move or drop the segment. If a warning is wrong (you can see the streamer in
+   the facecam box), set `scene_check: false` on the clip. The same warnings come from `plan_summary`.
 7. **Render and verify.** `render_clip` → `job_status`. A clip is done only when `ok` is true; if
    verification fails (A/V mismatch, silence, decode errors), fix the clip (usually a segment that is
    silent or too short) and render again. Report the file names to the creator.

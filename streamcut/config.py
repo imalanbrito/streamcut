@@ -35,6 +35,8 @@ class Layout:
     viewer_count_scale: float = 1.75          # its size in a clip, relative to the 1080p stream
     game_strip: tuple = (1333, 913, 667, 267) # style v04, face layout: game band under the face (w, h, x, y)
     chat: tuple | None = None                 # the scene's chat overlay box, blurred in summaries with blur_chat
+    cam_only_chat: tuple | None = None        # the chat overlay box of the camera-only scene (scenes.py): always
+                                              # blurred in v04's full-screen camera; in summaries like `chat`
     cam_popup: tuple = (26, 570, 600)         # summary camera pop-up: x, y, width on the 1920x1080 frame
     summary_card: tuple | None = None         # summary style v05: camera card (w, h, x, y) on the 1920x1080 frame;
                                               # default: a 4:3 card covering the facecam (and viewer counter) box

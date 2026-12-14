@@ -259,9 +259,16 @@ def get_frame(t: float | str) -> Image:
 
 
 @tool
-def preview_range(start: float | str, end: float | str, n: int = 6) -> Image:
-    """n stills (2-12) evenly spaced between start and end, tiled into one image: a quick look at a range."""
-    return Image(path=_project().contact_sheet(P.to_seconds(start), P.to_seconds(end), n))
+def preview_range(start: float | str, end: float | str, n: int = 6) -> list:
+    """n stills (2-12) evenly spaced between start and end, tiled into one image: a quick look at a range.
+    Ranges up to 10 min are also checked for scene changes (a camera-only scene, the camera off): a text
+    warning follows the image when there is one."""
+    p = _project()
+    t0, t1 = P.to_seconds(start), P.to_seconds(end)
+    out = [Image(path=p.contact_sheet(t0, t1, n))]
+    if t1 - t0 <= 600:
+        out += [f"warning: {w}" for w in p.scene_warnings([[t0, t1]])]
+    return out
 
 
 # ------------------------------------------------------------------------------- clips
@@ -293,7 +300,7 @@ def add_clip(title: str, segs: list, keep: list[int] | None = None, sub_from: fl
              style: str | None = None, face_ranges: list | None = None, chat_cards: list | None = None,
              bw_ranges: list | None = None, key_words: list[str] | None = None,
              handle: bool | None = None, caption_mode: str | None = None, sfx: list | None = None,
-             game_view: str | None = None) -> dict:
+             game_view: str | None = None, scene_check: bool | None = None) -> dict:
     """Add a clip. `segs`: [[start, end], ...] in VOD time, played in this order. `keep`: indices of
     segments not to trim (silent gameplay). `sub_from`: hide subtitles before this VOD time.
     `kind`: "compilado" for a compilation. `blur_ranges`: [[start, end], ...] VOD time to blur the game
@@ -313,7 +320,10 @@ def add_clip(title: str, segs: list, keep: list[int] | None = None, sub_from: fl
     sound effects on punchlines (files in the creator's `sfx_dir`, matched by the words of the name; one every
     10-15 s at most); `game_view`: "fit" shows the whole stream frame at full width under the face (reactions
     to trailers, shows, anything where cropping the game loses the content), "crop" (default) the usual crops.
-    Returns the clip with its id."""
+    Returns the clip with its id, plus `scene_warnings` when a segment shows only the camera (a camera-only
+    scene: rendered full screen following the face) or no camera (off, frozen, empty box: rendered without the
+    card): look at them with preview_range before rendering. `scene_check`: false turns that detection off
+    for this clip (when a warning is wrong)."""
     p = _project()
     cfg = p.clips()
     opts = {"keep": keep, "sub_from": P.to_seconds(sub_from) if sub_from is not None else None, "kind": kind,
@@ -324,19 +334,27 @@ def add_clip(title: str, segs: list, keep: list[int] | None = None, sub_from: fl
             "chat_cards": [[str(t), P.to_seconds(a), P.to_seconds(b)] for t, a, b in chat_cards] if chat_cards else None,
             "bw_ranges": _seg_list(bw_ranges) if bw_ranges else None, "key_words": key_words,
             "handle": False if handle is False else None, "caption_mode": caption_mode,
-            "game_view": game_view,
+            "game_view": game_view, "scene_check": False if scene_check is False else None,
             "sfx": [{"t": P.to_seconds(e["t"]), "name": str(e["name"]), "vol": float(e.get("vol", 0.4)),
                      **({"trim": float(e["trim"])} if e.get("trim") else {})} for e in sfx] if sfx else None}
     clip = P.add_clip(cfg, title, _seg_list(segs), p.vod_duration(), **opts)
     p.save_clips(cfg)
-    return clip
+    return _with_scene_warnings(p, clip)
+
+
+def _with_scene_warnings(p: P.Project, clip: dict) -> dict:
+    """The clip plus `scene_warnings`: segments where the stream shows only the camera or no camera (they
+    render full screen / without the camera card in style v04). Check them with preview_range; drop or move
+    the segment, or set `scene_check: false` if the warning is wrong."""
+    warns = p.scene_warnings(clip["segs"]) if clip.get("scene_check", True) else []
+    return {**clip, "scene_warnings": warns} if warns else clip
 
 
 @tool
 def update_clip(clip_id: str, changes: dict) -> dict:
     """Change fields of a clip, e.g. {"title": "...", "segs": [[a, b], ...], "keep": [2],
     "blur_ranges": [[a, b]], "music_ranges": [[a, b]], "description": "..."}. A null value removes an
-    optional field."""
+    optional field. Changing `segs` returns `scene_warnings` like add_clip."""
     p = _project()
     cfg = p.clips()
     if "segs" in changes and changes["segs"]:
@@ -348,7 +366,7 @@ def update_clip(clip_id: str, changes: dict) -> dict:
             changes[k] = _seg_list(changes[k])
     clip = P.update_clip(cfg, clip_id, p.vod_duration(), **changes)
     p.save_clips(cfg)
-    return clip
+    return _with_scene_warnings(p, clip) if "segs" in changes else clip
 
 
 @tool
@@ -405,7 +423,9 @@ def plan_summary(spec: dict, assets: str | None = None) -> dict:
     reactions and punchlines), `chat_cards` [["message", start, end], ...], `bw_ranges`, `key_words`, and
     per chapter `"viewer_count": true` (chapters about the viewer count). `chapter_titles` overrides the
     creator's v05 title setting. For either style, `chat_blur_ranges` lists VOD ranges to blur the OBS chat
-    overlay, and `blur_chat: true` blurs it throughout."""
+    overlay, and `blur_chat: true` blurs it throughout. Ranges where the stream shows only the camera or no
+    camera come back as warnings (v05 shows them full screen / without the card); `"scene_check": false` in
+    the spec turns that off."""
     p = _project()
     if assets:
         p.set_assets(assets)

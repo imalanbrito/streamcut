@@ -5,6 +5,9 @@ Two framings instead of the classic split/zoom/game:
     it as a rounded 1000x640 card at (40, 70) with a shadow.
   Z "face": the face fills 1080x1180 at the top (a window that follows the face) over a 1080x740 band of
     game (game_strip), split by a 4 px white line.
+Scene changes (scenes.py): where the stream shows only the camera, the framing is "C" (the camera, full
+screen, following the face, cropped inside the lit part of the frame); where there is no camera, "N" (the
+game as in S, without the card).
 A 0.15 s punch-in (scale 1.06 -> 1.0 over 9 frames) marks every change of framing. Captions show one word
 at a time with a pop-in; key words in the accent colour. Optional: chat cards (drawn, not cropped from the
 stream), the creator's channel name on a tag next to the facecam (v0.4.1: it pops in on the first cut to the
@@ -36,13 +39,15 @@ K = SRC_W / CANVAS_W                 # canvas (2560x1440) -> frame coordinates
 
 CARD = (1000, 640, 40, 70, 44)       # w, h, x, y, radius
 FACE_H, STRIP_H = 1180, 740
-CAPTION_Y = {"S": 600, "Z": 1000}    # caption centre (caption_mode "fixed")
+CAPTION_Y = {"S": 600, "Z": 1000, "C": 1250, "N": 1350}    # caption centre (caption_mode "fixed")
 WORD_BELOW = 0.95                    # caption_mode "face": word centre this many face heights below the face centre
-CARD_Y = {"S": 700, "Z": 1110}       # chat card top
-COUNTER_Y = {"S": 95, "Z": 30}
+CARD_Y = {"S": 700, "Z": 1110, "C": 1350, "N": 700}       # chat card top
+COUNTER_Y = {"S": 95, "Z": 30, "N": 30}                    # no counter in C (another scene)
 COUNTER_SCALE = 1.6
 PILL_Y = 1560                        # handle_mode "fixed" (v0.4): pill top, whole clip
-TAG_Y = {"S": CARD[3] + CARD[1], "Z": FACE_H}    # handle_mode "tag": tag centre on the card's bottom edge / the split
+TAG_Y = {"S": CARD[3] + CARD[1], "Z": FACE_H, "C": 1800}    # handle_mode "tag": tag centre on the card's
+                                                              # bottom edge / the split; not shown in N
+C_FACE_AT = 0.36                     # framing C: face centre at this fraction of the crop's height
 TAG_SIZE, TAG_H, TAG_BORDER, TAG_ALPHA = 32, 62, 4, 0.92
 TAG_DELAY, TAG_FIRST_Z, TAG_OUT, TAG_OUTRO, TAG_MIN_CLIP = 0.3, 8.0, 0.25, 2.0, 8.0
 POP = [0.55, 0.8, 1.04, 1.12, 1.08, 1.02, 1.0]   # pop-in scale per frame (captions, chat cards)
@@ -108,6 +113,28 @@ def frame_modes(n: int, bounds: list, keep: list, blocks: list | None, cards: li
         for f in range(max(0, int(round(s * FPS))), min(n, int(round(e * FPS)))):
             modes[f] = "S"
     return modes
+
+
+def apply_scenes(modes: list, labels: list | None) -> list:
+    """Frame modes with the scene of each frame (scenes.per_frame): camera-only -> "C", no camera -> "N"."""
+    if not labels:
+        return modes
+    to = {"cam_only": "C", "no_cam": "N"}
+    return [to.get(lab, m) for m, lab in zip(modes, labels)]
+
+
+def c_window(fx: float, fy: float, content: tuple, out_w: int = WO, out_h: int = HO,
+             face_at: float = C_FACE_AT) -> tuple:
+    """Framing C: (x0, y0, w, h) in frame pixels, the output's aspect, as tall as the lit area `content`
+    (w, h, x, y) allows, centred on the face horizontally with the face at `face_at` of the height."""
+    cw, ch, cx, cy = content
+    h = ch
+    w = h * out_w / out_h
+    if w > cw:
+        w, h = cw, cw * out_h / out_w
+    x0 = min(max(fx - w / 2, cx), cx + cw - w)
+    y0 = min(max(fy - h * face_at, cy), cy + ch - h)
+    return x0, y0, w, h
 
 
 def punch_scale(modes: list, f: int) -> float:
@@ -440,12 +467,12 @@ def _frames(list_path: str, vf: str, w: int, h: int):
         p.wait()
 
 
-def track_face(list_path: str, cam: tuple, n: int, bounds: list, sigma_s: float = 0.23) -> tuple:
-    """Per-frame face centre (x, y) and height inside the cam box (frame pixels): YuNet at 10 fps on the
-    cam box scaled x2, interpolated to 60 fps and smoothed inside each cut. Returns (fx, fy, fh, found)."""
+def track_face(list_path: str, cam: tuple, n: int, bounds: list, sigma_s: float = 0.23, zoom: float = 2.0) -> tuple:
+    """Per-frame face centre (x, y) and height inside the box `cam` (w, h, x, y; frame pixels): YuNet at 10 fps
+    on the box scaled by `zoom`, interpolated to 60 fps and smoothed inside each cut. Returns (fx, fy, fh, found)."""
     from .faces import FaceDetector, smooth_track
     x, y, w, h = cam[2], cam[3], cam[0], cam[1]
-    W2, H2 = int(w) // 2 * 4, int(h) // 2 * 4
+    W2, H2 = int(w * zoom) // 2 * 2, int(h * zoom) // 2 * 2
     det = FaceDetector()
     ts, xs, ys, hs = [], [], [], []
     vf = f"fps=10,scale={SRC_W}:{SRC_H},crop={int(w)}:{int(h)}:{int(x)}:{int(y)},scale={W2}:{H2}"
@@ -463,8 +490,9 @@ def track_face(list_path: str, cam: tuple, n: int, bounds: list, sigma_s: float 
 
 
 def render(list_path: str, segs: list, words_out: list, clip: dict, layout: Layout, prof: dict,
-           mic_blocks: list | None, out: str, tmp: str) -> str:
-    """Compose the clip in style v04 from the stage-1 pieces in `list_path` and write `out` (video + audio)."""
+           mic_blocks: list | None, out: str, tmp: str, scenes: dict | None = None) -> str:
+    """Compose the clip in style v04 from the stage-1 pieces in `list_path` and write `out` (video + audio).
+    `scenes`: scenes.analyze() of the clip's segments (camera-only / no-camera stretches)."""
     try:
         import cv2
         import PIL  # noqa: F401
@@ -480,6 +508,11 @@ def render(list_path: str, segs: list, words_out: list, clip: dict, layout: Layo
     if not forced and clip.get("face_ranges") is not None:      # face (Z) inside these VOD ranges, card elsewhere
         forced = [[0, dur, "S"]] + [[s, e, "Z"] for s, e in spans_out(segs, clip["face_ranges"])]
     modes = frame_modes(n, bounds, clip.get("keep", []), mic_blocks, cards, forced)
+    contents = [None] * n
+    if scenes:
+        from .scenes import per_frame
+        labels, contents = per_frame(n, segs, scenes["spans"], (SRC_W, SRC_H, 0, 0))
+        modes = apply_scenes(modes, labels)
     bw = spans_out(segs, clip.get("bw_ranges") or [])
     keys = {str(k).lower() for k in list(prof.get("key_words") or []) + list(clip.get("key_words") or [])}
     caps = captions(words_out)
@@ -487,9 +520,13 @@ def render(list_path: str, segs: list, words_out: list, clip: dict, layout: Layo
     cap_mode = clip.get("caption_mode") or prof.get("caption_mode") or "face"
     if cap_mode not in ("face", "fixed"):
         raise ValueError(f"unknown caption_mode {cap_mode!r} (face or fixed)")
-    if not found:
+    if not found and any(m in "SZ" for m in modes):
         print(f"warning: clip {clip.get('id')}: no face found in the camera box; framing on its centre",
               file=sys.stderr)
+    if "C" in modes:                       # camera-only scene: follow the face in the whole frame
+        gx_, gy_, gh_, _ = track_face(list_path, (SRC_W, SRC_H, 0, 0), n, bounds, zoom=0.5)
+    else:
+        gx_ = gy_ = gh_ = None
 
     g = Graphics(layout.font, prof.get("accent_color") or (255, 214, 0), prof.get("handle_color") or (145, 70, 255))
     card_imgs = [(s, e, g.chat_card(t)) for t, s, e in cards]
@@ -514,11 +551,25 @@ def render(list_path: str, segs: list, words_out: list, clip: dict, layout: Layo
     fit = (clip.get("game_view") or prof.get("game_view") or "crop") == "fit"
     fitbox = fit_cam_box(cw, ch)
 
+    co_chat = tuple(int(v * K) for v in layout.cam_only_chat) if layout.cam_only_chat else None
+
+    def compose_c(fr, f):
+        if co_chat:                            # the camera-only scene's chat: no viewer names in a clip
+            w, h, x, y = co_chat
+            fr = fr.copy()
+            fr[y:y + h, x:x + w] = cv2.GaussianBlur(fr[y:y + h, x:x + w], (0, 0), 14)
+        x0, y0, w, h = c_window(gx_[f], gy_[f], contents[f])
+        crop = fr[int(y0):int(y0 + h), int(x0):int(x0 + w)]
+        return sharpen(cv2.resize(crop, (WO, HO), interpolation=cv2.INTER_LANCZOS4))
+
     def compose_fit(fr, mode, fxv, fyv):
         small = cv2.resize(fr, (192, 108), interpolation=cv2.INTER_AREA)
         bg = cv2.resize(cv2.GaussianBlur(small, (0, 0), 3), (int(HO * 16 / 9), HO), interpolation=cv2.INTER_LINEAR)
         ox = (bg.shape[1] - WO) // 2
         cv = (bg[:, ox:ox + WO].astype(np.float32) * 0.42).astype(np.uint8)
+        if mode == "N":                                  # no camera: only the stream panel
+            cv[FIT_GAME_Y:FIT_GAME_Y + FIT_GAME_H] = cv2.resize(fr, (WO, FIT_GAME_H), interpolation=cv2.INTER_AREA)
+            return cv
         if mode == "S":
             bw_, bh_, bx_, by_ = fitbox
             crop = fr[int(cy):int(cy + ch), int(cx):int(cx + cw)]
@@ -531,14 +582,18 @@ def render(list_path: str, segs: list, words_out: list, clip: dict, layout: Layo
         cv2.line(cv, (0, FIT_TOP + 1), (WO, FIT_TOP + 1), (255, 255, 255), 4)
         return cv
 
-    def compose(fr, mode, fxv, fyv):
+    def compose(fr, mode, fxv, fyv, f):
+        if mode == "C":
+            return compose_c(fr, f)
         if fit:
             return compose_fit(fr, mode, fxv, fyv)
-        if mode == "S":
+        if mode in "SN":
             gw, gh, gx, gy = B["game"]
             cv = cv2.resize(fr[int(gy):int(gy + gh), int(gx):int(gx + gw)], (WO, HO))
             top = cv[0:780].astype(np.float32)
             cv[0:780] = (top * np.linspace(0.35, 1.0, 780)[:, None, None]).astype(np.uint8)
+            if mode == "N":                              # no camera: the game alone
+                return cv
             x0, y0, w, h = card_window(fyv, cw, ch, CARD[0] / CARD[1])
             crop = fr[int(cy + y0):int(cy + y0 + h), int(cx + x0):int(cx + x0 + w)]
             card = sharpen(cv2.resize(crop, CARD[:2], interpolation=cv2.INTER_LANCZOS4))
@@ -585,8 +640,8 @@ def render(list_path: str, segs: list, words_out: list, clip: dict, layout: Layo
         last = fr
         t = f / FPS
         mode = modes[f]
-        cv = compose(fr, mode, fx[f], fy[f])
-        if vbox:
+        cv = compose(fr, mode, fx[f], fy[f], f)
+        if vbox and mode != "C":
             box = counter(fr)
             blend(cv, box, WO - box.shape[1] - 30, COUNTER_Y[mode])
         if any(s <= t < e for s, e in bw):
@@ -598,17 +653,18 @@ def render(list_path: str, segs: list, words_out: list, clip: dict, layout: Layo
             cv = np.ascontiguousarray(big[oy:oy + HO, ox:ox + WO])
         if pill is not None and handle_mode == "fixed":
             blend(cv, pill, (WO - pill.shape[1]) // 2, PILL_Y)
-        elif pill is not None and not any(s0 <= t < e0 for _x, s0, e0 in cards):
+        elif pill is not None and mode != "N" and not any(s0 <= t < e0 for _x, s0, e0 in cards):
             span = next((sp for sp in handle if sp[0] <= t < sp[1]), None)
             if span:
                 sc, al = tag_look(t, span, dur)
                 im = scaled(pill, sc)
-                blend(cv, im, (WO - im.shape[1]) // 2, int((FIT_TOP if fit else TAG_Y[mode]) - im.shape[0] / 2),
+                blend(cv, im, (WO - im.shape[1]) // 2, int((FIT_TOP if fit and mode != "C" else TAG_Y[mode])
+                                                            - im.shape[0] / 2),
                       TAG_ALPHA * al)
         for s0, e0, img in card_imgs:
             if s0 <= t < e0:
                 im = scaled(img, pop_scale(t, s0, e0))
-                y = int((FIT_CARD_Y if fit else CARD_Y[mode]) + 6 * math.sin(2 * math.pi * (t - s0) / 1.8) - (im.shape[0] - img.shape[0]) / 2)
+                y = int((FIT_CARD_Y if fit and mode != "C" else CARD_Y[mode]) + 6 * math.sin(2 * math.pi * (t - s0) / 1.8) - (im.shape[0] - img.shape[0]) / 2)
                 blend(cv, im, (WO - im.shape[1]) // 2, y)
         while ci < len(caps) and caps[ci][1] <= t:
             ci += 1
@@ -620,9 +676,13 @@ def render(list_path: str, segs: list, words_out: list, clip: dict, layout: Layo
             if img.shape[1] * sc > wmax:
                 sc *= wmax / (img.shape[1] * sc)
             im = scaled(img, sc)
-            if cap_mode == "fixed":
-                blend(cv, im, (WO - im.shape[1]) // 2,
-                      int((FIT_TOP - 160 if fit else CAPTION_Y[mode]) - im.shape[0] / 2))
+            if cap_mode == "fixed" or mode == "N":       # N: no face to follow
+                y = FIT_TOP - 160 if fit and mode != "C" else CAPTION_Y[mode]
+                blend(cv, im, (WO - im.shape[1]) // 2, int(y - im.shape[0] / 2))
+            elif mode == "C":                            # on the chest of the full-screen camera
+                x0, y0, w, h = c_window(gx_[f], gy_[f], contents[f])
+                face = ((gx_[f] - x0) / w * WO, (gy_[f] - y0) / h * HO, gh_[f] / h * HO)
+                blend(cv, im, *word_on_face((WO, HO, 0, 0), face, (im.shape[1], im.shape[0]), s, bottom=260))
             else:                                    # on the chest, following the head
                 face, box = face_on_screen(mode, fx[f], fy[f], fh[f], cw, ch, fit)
                 blend(cv, im, *word_on_face(box, face, (im.shape[1], im.shape[0]), s,

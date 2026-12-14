@@ -22,6 +22,19 @@ def intersect(a: float, b: float, ranges) -> list:
     return out
 
 
+def subtract(a: float, b: float, ranges, cuts) -> list:
+    """Parts of [a, b] covered by `ranges` and not by `cuts` (VOD time), sorted."""
+    out = []
+    for s, e in intersect(a, b, ranges):
+        for c0, c1 in intersect(s, e, cuts):
+            if c0 > s + 1e-6:
+                out.append([s, c0])
+            s = max(s, c1)
+        if e > s + 1e-6:
+            out.append([s, e])
+    return out
+
+
 def piece_windows(a: float, b: float, ranges) -> list:
     """Blur windows of the piece [a, b] in *piece-local* time (0 = start of the piece)."""
     return [[round(s - a, 3), round(e - a, 3)] for s, e in intersect(a, b, ranges)]

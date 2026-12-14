@@ -7,6 +7,11 @@ Todos los cambios importantes. Las versiones siguen las etapas de [docs/ROADMAP.
 ## [Sin publicar]
 
 ### Agregado
+- **Cambios de escena dentro de un stream**: cada segmento se revisa (YuNet, 2 cuadros por segundo, guardado en
+  `_trabajo/scenes.json`). En una escena de **solo cámara** los clips v04 muestran la cámara a pantalla completa
+  siguiendo la cara (sin negro alrededor) y el resumen v05 también; con la **cámara apagada o vacía** se muestra el
+  juego sin la tarjeta de cámara. `add_clip`, `list_clips`, `preview_range` y `plan_summary` avisan por segmento
+  antes de renderizar; `scene_check: false` lo desactiva en un clip o en el spec.
 - **Estilo v05 del resumen horizontal** (`summary_style: "v05"` en el perfil de creador o `"style": "v05"` en
   el spec): la cámara como tarjeta 4:3 redondeada con borde blanco y sombra que tapa la cámara de la escena y
   sigue tu cara; crece en las reacciones (`face_ranges`); una palabra a la vez sobre el pecho, dentro de la

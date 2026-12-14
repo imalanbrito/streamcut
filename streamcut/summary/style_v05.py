@@ -10,6 +10,9 @@ the chapter's xfades, so a transition blends two finished pictures:
   * chat cards (`chat_cards`) at the top, right of the card; the chapter title (number + title) at the
     start of each chapter; the scene's viewer counter for chapters with `viewer_count`; black and white
     stretches (`bw_ranges`).
+Scene changes (scenes.py, analysed when planning): camera-only stretches fill the frame with the camera
+(cropped inside its lit area, following the face; words on the chest), stretches without a camera show the
+stream without the card (words at the bottom).
 No text stickers (the plan drops them) and no channel name. Audio is untouched: the composed video
 replaces only the video of each item; `render.encode` still reads the audio from the cut pieces.
 """
@@ -177,19 +180,25 @@ def _paint(dst, alpha, color_or_img, x, y):
 
 def compose_item(list_path: str, segs: list, out: str, *, layout: Layout, words: list, chapter: dict,
                  item_start: float, face_ranges: list, bw_ranges: list, chat_cards: list, keys: set,
-                 prof: dict, tmp: str, titles: bool = True) -> str:
+                 prof: dict, tmp: str, titles: bool = True, scenes: dict | None = None) -> str:
     """Compose the video of one VOD item (its cut pieces in `list_path`) in style v05 and write `out`
     (video only, whole frames). `words`: the item's words in its own output time; `item_start`: where the
-    item starts in the chapter (chapter title timing)."""
+    item starts in the chapter (chapter title timing); `scenes`: the plan's scene analysis."""
     import cv2
     n = sum(n_frames(b - a) for a, b in segs)
     bounds = V.piece_bounds(segs)
     cam = layout.cam_at(W, H)                                    # (w, h, x, y) on the 1920x1080 frame
     cam_w, cam_h, cam_x, cam_y = cam
     fx, fy, fh, found = V.track_face(list_path, cam, n, bounds, sigma_s=SIGMA)
-    if not found:
+    labels, contents = ["normal"] * n, [None] * n
+    if scenes:
+        from ..scenes import per_frame
+        labels, contents = per_frame(n, segs, scenes["spans"], (W, H, 0, 0))
+    if not found and "normal" in labels:
         print("warning: summary v05: no face found in the camera box of an item; framing on its centre",
               file=sys.stderr)
+    if "cam_only" in labels:               # camera-only scene: follow the face in the whole frame
+        gx, gy, gh, _ = V.track_face(list_path, (W, H, 0, 0), n, bounds, sigma_s=SIGMA, zoom=0.5)
     base = card_box(layout)
     aspect = base[0] / base[1]
     face = item_spans(segs, face_ranges)
@@ -240,26 +249,40 @@ def compose_item(list_path: str, segs: list, out: str, *, layout: Layout, words:
         fr = last if fr is None else fr
         last = fr
         t = f / FPS
-        cv = fr.copy()
-        cnt = counter(fr) if vbox else None
-        # camera card
-        e = smoothstep(prog[f])
-        w, h, x, y = card_at(base, e)
-        x0, y0, ww, wh = crop_window(fx[f], fy[f], cam_w, cam_h, aspect, e)
-        crop = fr[int(cam_y + y0):int(cam_y + y0 + wh), int(cam_x + x0):int(cam_x + x0 + ww)]
-        pic = sharpen(cv2.resize(crop, (w, h), interpolation=cv2.INTER_LANCZOS4))
-        pmask, ring, shadow, pad = art.get(w, h)
-        _paint(cv, shadow, (0, 0, 0), x - BORDER - pad, y - BORDER - pad + SHADOW_DY)
-        _paint(cv, ring, (255, 255, 255), x - BORDER, y - BORDER)
-        _paint(cv, pmask, pic, x, y)
-        face_on_card = (x + (fx[f] - x0) / ww * w, y + (fy[f] - y0) / wh * h, fh[f] / wh * h)
+        lab = labels[f]
+        cnt = counter(fr) if vbox and lab != "cam_only" else None
+        if lab == "cam_only":                  # the camera fills the frame
+            x0, y0, ww, wh = V.c_window(gx[f], gy[f], contents[f], W, H, FACE_AT)
+            crop = fr[int(y0):int(y0 + wh), int(x0):int(x0 + ww)]
+            cv = sharpen(cv2.resize(crop, (W, H), interpolation=cv2.INTER_LANCZOS4))
+            w, h, x, y = W, H, 0, 0
+            word_h = BIG_W * 3 / 4                     # words as big as on the big card
+            face_on_card = ((gx[f] - x0) / ww * W, (gy[f] - y0) / wh * H, gh[f] / wh * H)
+        elif lab == "no_cam":                  # no camera: the stream as it is, no card
+            cv = fr.copy()
+            w, h, x, y = W, H, 0, 0
+            word_h = base[1]
+            face_on_card = None
+        else:                                  # camera card
+            cv = fr.copy()
+            e = smoothstep(prog[f])
+            w, h, x, y = card_at(base, e)
+            x0, y0, ww, wh = crop_window(fx[f], fy[f], cam_w, cam_h, aspect, e)
+            crop = fr[int(cam_y + y0):int(cam_y + y0 + wh), int(cam_x + x0):int(cam_x + x0 + ww)]
+            pic = sharpen(cv2.resize(crop, (w, h), interpolation=cv2.INTER_LANCZOS4))
+            pmask, ring, shadow, pad = art.get(w, h)
+            _paint(cv, shadow, (0, 0, 0), x - BORDER - pad, y - BORDER - pad + SHADOW_DY)
+            _paint(cv, ring, (255, 255, 255), x - BORDER, y - BORDER)
+            _paint(cv, pmask, pic, x, y)
+            word_h = h
+            face_on_card = (x + (fx[f] - x0) / ww * w, y + (fy[f] - y0) / wh * h, fh[f] / wh * h)
         if cnt is not None:
             V.blend(cv, cnt, W - cnt.shape[1] - 24, 24)
         tc = item_start + t                                     # chapter time
         if title is not None and t0 <= tc < t1:
             im = scaled(title, V.pop_scale(tc, t0, t1, 0.18))
             V.blend(cv, im, (W - im.shape[1]) // 2, TITLE_Y + (title.shape[0] - im.shape[0]) // 2)
-        right = (x + w + W) // 2
+        right = (x + w + W) // 2 if lab == "normal" else W // 2
         for s0, e0, img in cards:
             if s0 <= t < e0:
                 im = scaled(img, V.pop_scale(t, s0, e0))
@@ -269,11 +292,14 @@ def compose_item(list_path: str, segs: list, out: str, *, layout: Layout, words:
         if ci < len(caps) and caps[ci][0] <= t < caps[ci][1]:
             s0, _e, text = caps[ci]
             img = g.word(text, V.is_key(text, keys))
-            sc = V.pop_scale(t, s0) * (h * WORD_H * 1.45 / img.shape[0])
+            sc = V.pop_scale(t, s0) * (word_h * WORD_H * 1.45 / img.shape[0])
             if img.shape[1] * sc > w - 40:
                 sc *= (w - 40) / (img.shape[1] * sc)
             im = scaled(img, sc)
-            V.blend(cv, im, *word_place((w, h, x, y), face_on_card, (im.shape[1], im.shape[0])))
+            if face_on_card is None:                   # no face: bottom centre
+                V.blend(cv, im, (W - im.shape[1]) // 2, H - 60 - im.shape[0])
+            else:
+                V.blend(cv, im, *word_place((w, h, x, y), face_on_card, (im.shape[1], im.shape[0])))
         if any(a <= t < b for a, b in bw):
             cv = cv2.cvtColor(cv2.cvtColor(cv, cv2.COLOR_BGR2GRAY), cv2.COLOR_GRAY2BGR)
         enc.stdin.write(np.ascontiguousarray(cv).tobytes())
@@ -307,4 +333,5 @@ def compose_chapter(plan: dict, work: str, cid: str, layout: Layout, prof: dict 
         compose_item(os.path.join(d, f"i{i:02d}.txt"), it["segs"], os.path.join(d, f"i{i:02d}_v05.mkv"),
                      layout=layout, words=it.get("words") or [], chapter=c, item_start=it["out_start"],
                      face_ranges=plan.get("face_ranges") or [], bw_ranges=plan.get("bw_ranges") or [],
-                     chat_cards=plan.get("chat_cards") or [], keys=keys, prof=prof, tmp=d, titles=titles)
+                     chat_cards=plan.get("chat_cards") or [], keys=keys, prof=prof, tmp=d, titles=titles,
+                     scenes=plan.get("scenes"))

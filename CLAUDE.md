@@ -113,7 +113,7 @@ solo, CLI `summary plan --src`. Día 15 con el segmento original (en el scratchp
 52.17 s video = audio, `verify` OK; capítulo 07 del resumen parte en 3912.35 → 3912.9, 21.43 s, `verify` OK. Sin el
 arreglo, el test sintético reproduce el error ("silence 1.82-2.73s (0.90s)"). Tests en `tests/test_v07.py`.
 
-### 2. [ ] Cambios de escena dentro de un stream (cámara sola, cámara vacía)
+### 2. [x] Cambios de escena dentro de un stream (cámara sola, cámara vacía)
 
 **Qué pasó (3 veces):**
 - Game Awards, final (VOD ≥ ~13700 s): cambió a la escena "solo cámara"; la tarjeta v04 recortó la caja de la facecam
@@ -138,6 +138,30 @@ en ningún lado). Con eso:
 
 **Tests:** la función de clasificación con detecciones sintéticas (listas de caras por cuadro); `frame_modes` con
 tramos `cam_only`. **Listo cuando** el capítulo final del día 15 se puede renderizar y se ve la cara a pantalla completa.
+
+**Hecho (2026-12-13), notas:** módulo `streamcut/scenes.py`. Muestras a 2 cps (decodificar 60 s de HEVC 1080p60 tarda
+~2.4 s); cada muestra: `normal` si YuNet ve cara en la caja **o** la caja se parece (correlación ≥ 0.5 de miniaturas
+48x36 en gris) a la caja cuando sí hay cara (24 cuadros repartidos en el VOD + los del mismo segmento); si no,
+`cam_only` si hay una cara ≥ 10 % del alto en otro lado, si no `no_cam`. Solo con caras no alcanza: en los Game
+Awards (13602) el autor mira abajo mientras la transmisión muestra caras grandes; con la correlación eso da 0.70–0.84
+(cámara presente) contra ≤ 0.15 (caja vacía o escena de solo cámara). Tramos de menos de 4 s toman la etiqueta vecina
+(día 15, 2237: el autor tapa la caja con la gorra durante una cinemática con una cara grande → falso `cam_only` de
+1.5 s). Si ninguna muestra de referencia tiene cara en la caja (perfil equivocado, VTuber), se salta y avisa. Caché en
+`_trabajo/scenes.json` (por segmento, caja y VOD). La zona con imagen de la cámara (`content_box`: región conectada no
+negra alrededor de la cara) se guarda **por muestra**: el día 15 (6554–6561) el autor cambiaba el tamaño de la cámara
+en vivo (864x480 arriba a la izquierda ↔ cuadro completo). v04: encuadres nuevos `C` (9:16 dentro de esa zona,
+siguiendo la cara rastreada en el cuadro completo, palabras sobre el pecho, sin contador, gafete en y = 1800) y `N`
+(`S` sin tarjeta). v05: `cam_only` a pantalla completa (16:9 dentro de la zona), `no_cam` sin tarjeta (palabras abajo).
+**Bug encontrado al probar:** `blur_chat` difuminaba la caja `chat` del perfil también en la escena de solo cámara, donde
+ahí está la cámara (la cara salía borrosa): `render.cut` ya no difumina `chat` en tramos `cam_only`; perfil de OBS
+nuevo `cam_only_chat` (el chat de esa escena; se difumina siempre en `C` y en el resumen con las reglas de `chat`).
+Avisos por segmento en `add_clip`/`update_clip` (`scene_warnings`), `list_clips` (de la caché), `preview_range`
+(texto después de la imagen, tramos ≤ 10 min) y `plan_summary`; `scene_check: false` en clip o spec lo apaga.
+Probado (scratchpad): capítulo final del día 15 en v05 (tarjeta → cámara chica a pantalla completa → cámara completa),
+34.47 s, `verify` OK; clip v04 con la cámara apagada (3591–3617, `N`) y las dos escenas de solo cámara, 44.77 s,
+`verify` OK; final de los Game Awards en v04 (`Z` → `C`), `verify` OK. Para el perfil del autor falta agregar
+`cam_only_chat` (día 15: `[860, 267, 1460, 1173]`; en los Game Awards se asoma un texto naranja abajo a la derecha).
+Tests en `tests/test_v07.py`.
 
 ### 3. [ ] Almacenamiento: revisar espacio y archivar al disco externo desde streamcut
 

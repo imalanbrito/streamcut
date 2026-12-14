@@ -112,7 +112,7 @@ def validate_segs(segs, vod_dur: float | None = None) -> list:
 
 CLIP_FIELDS = {"title", "segs", "keep", "sub_from", "mode", "layout", "blur_ranges", "music_ranges", "kind", "n",
                "cam_x", "description", "viewer_count", "style", "chat_cards", "bw_ranges", "key_words",
-               "face_ranges", "handle", "caption_mode", "sfx", "game_view"}
+               "face_ranges", "handle", "caption_mode", "sfx", "game_view", "scene_check"}
 
 
 def next_id(clips: list, kind: str | None) -> str:
@@ -450,10 +450,27 @@ class Project:
         for c, name in zip(cfg["clips"], output_names(cfg["clips"])):
             segs = tighten(c["segs"], words, c.get("keep", []), c.get("sub_from", 0)) if words else c["segs"]
             path = os.path.join(self.out, name)
-            out.append({"id": c["id"], "title": c.get("title") or c.get("name"), "kind": c.get("kind", "clip"),
-                        "file": name, "rendered": os.path.exists(path), "n_segs": len(c["segs"]),
-                        "duration_estimate": round(sum(b - a for a, b in segs), 1)})
+            row = {"id": c["id"], "title": c.get("title") or c.get("name"), "kind": c.get("kind", "clip"),
+                   "file": name, "rendered": os.path.exists(path), "n_segs": len(c["segs"]),
+                   "duration_estimate": round(sum(b - a for a, b in segs), 1)}
+            warns = self.scene_warnings(c["segs"], run=False) if c.get("scene_check", True) else []
+            if warns:
+                row["scene_warnings"] = warns
+            out.append(row)
         return out
+
+    # ---- scene changes (camera-only scene, camera off)
+    def scene_warnings(self, segs: list, run: bool = True) -> list:
+        """Warnings for segments (VOD time) where the stream shows only the camera or no camera (scenes.py).
+        `run`: analyse what isn't cached yet (decodes the video at 2 fps); otherwise only what is cached."""
+        from . import scenes
+        if not segs:
+            return []
+        sc = (scenes.analyze(self.src, segs, self.layout, self.work) if run
+              else scenes.cached(segs, self.layout, self.work, self.src))
+        if not sc:
+            return []
+        return ([sc["skipped"]] if sc.get("skipped") else []) + scenes.segment_warnings(segs, sc["spans"])
 
     # ---- looking at the video
     def frame(self, t: float, width: int = 960) -> str:
@@ -538,7 +555,8 @@ class Project:
         err = io.StringIO()
         with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
             plan = build_file(self.spec_path, self.words_path, self.plan_path, self.layout.font, self.assets,
-                              src=self.src, mix_track=self.layout.audio_mix_track)
+                              src=self.src, mix_track=self.layout.audio_mix_track, layout=self.layout,
+                              work=self.work)
         chapters = [{"id": c["id"], "title": c["title"], "dur": c["dur"],
                      "cuts": sum(len(i["segs"]) for i in c["items"]),
                      "transitions": sum(1 for i in c["items"] if i["trans"])} for c in plan["chapters"]]

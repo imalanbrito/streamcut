@@ -52,7 +52,7 @@ def test_fixed_mode_is_the_v04_pill_all_through_the_clip():
 
 
 def test_tag_position_and_look():
-    assert V.TAG_Y == {"S": 710, "Z": 1180}                       # card's bottom edge / the face-game split
+    assert (V.TAG_Y["S"], V.TAG_Y["Z"]) == (710, 1180)            # card's bottom edge / the face-game split
     s, a = V.tag_look(5.0, (5.0, 9.0), 30.0)
     assert s == pytest.approx(0.55) and a == 1.0                   # pops in
     s, a = V.tag_look(9.0 - V.TAG_OUT / 2, (5.0, 9.0), 30.0)

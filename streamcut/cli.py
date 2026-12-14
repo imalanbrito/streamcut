@@ -237,7 +237,8 @@ def main(argv=None):
     elif a.cmd == "summary":
         if a.step == "plan":
             from .summary.plan import build_file
-            build_file(a.spec, a.words, a.out, layout.font, a.assets, src=a.src, mix_track=layout.audio_mix_track)
+            build_file(a.spec, a.words, a.out, layout.font, a.assets, src=a.src, mix_track=layout.audio_mix_track,
+                       layout=layout)
         elif a.step == "render":
             from .summary.render import render
             render(a.plan, a.src, a.work, a.out, layout, a.assets, a.chapters, check=not a.no_verify)

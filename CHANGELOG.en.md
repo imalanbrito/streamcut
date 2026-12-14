@@ -7,6 +7,11 @@ All notable changes. Versions follow the milestones in [docs/ROADMAP.md](docs/RO
 ## [Unreleased]
 
 ### Added
+- **Scene changes inside a stream**: every segment is checked (YuNet, 2 frames per second, saved in
+  `_trabajo/scenes.json`). In a **camera-only** scene v04 clips show the camera full screen following the face
+  (no black around it) and so does the v05 summary; with the **camera off or empty** the game is shown without the
+  camera card. `add_clip`, `list_clips`, `preview_range` and `plan_summary` warn per segment before rendering;
+  `scene_check: false` turns it off for a clip or a spec.
 - **Summary style v05** (`summary_style: "v05"` in the creator profile or `"style": "v05"` in the spec): the
   facecam as a rounded 4:3 card with a white border and a shadow, covering the scene's camera and following
   the face; it grows on reactions (`face_ranges`); one word at a time on the chest, inside the card; chat cards

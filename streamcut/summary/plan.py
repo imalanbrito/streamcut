@@ -251,9 +251,11 @@ def build(spec: dict, words: list, font: str = "Poppins", insert_durs: dict | No
 
 def build_file(spec_path: str, words_path: str, out_path: str, font: str = "Poppins",
                assets: str | None = None, mic_wav: str | None = None, src: str | None = None,
-               mix_track: int = 0) -> dict:
+               mix_track: int = 0, layout=None, work: str | None = None) -> dict:
     """`src` (the VOD) lets the plan cut short pauses where the mix is silent (`verify` rejects them);
-    without it they stay."""
+    without it they stay. With `src` and `layout` (the OBS profile) the ranges are also checked for scene
+    changes (camera-only scene, camera off; cached in `work`): saved in the plan as `scenes` (style v05 uses
+    them) and reported as warnings. The spec's `"scene_check": false` skips it."""
     import sys
     spec = json.load(open(spec_path))
     import os
@@ -273,6 +275,16 @@ def build_file(spec_path: str, words_path: str, out_path: str, font: str = "Popp
     quiet = mix_quiet(src, mix_track, trimmed, words, max_gap=spec.get("max_gap", 0.7))
     from .. import creator
     plan = build(spec, words, font, durs, style=creator.load().get("summary_style"), quiet=quiet)
+    if src and layout is not None and spec.get("scene_check", True):
+        from .. import scenes
+        vod = [(ci, ri, r[:2]) for ci, ch in enumerate(spec["chapters"]) for ri, r in enumerate(ch["ranges"])
+               if isinstance(r, list)]
+        segs = [r for _c, _r, r in vod]
+        plan["scenes"] = scenes.analyze(src, segs, layout, work or os.path.dirname(os.path.abspath(out_path)))
+        names = [f"chapter {ci + 1:02d} range {ri + 1}" for ci, ri, _r in vod]
+        for w in ([plan["scenes"]["skipped"]] if plan["scenes"].get("skipped") else []) + \
+                scenes.segment_warnings(segs, plan["scenes"]["spans"], names):
+            print("warning:", w, file=sys.stderr)
     json.dump(plan, open(out_path, "w"), ensure_ascii=False, indent=1)
     total = sum(c["dur"] for c in plan["chapters"])
     for c in plan["chapters"]:

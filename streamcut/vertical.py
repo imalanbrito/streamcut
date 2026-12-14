@@ -258,8 +258,14 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out: str, layou
             from . import style_v04
             mic_blocks = (None if clip.get("layout") or not (mic_wav and os.path.exists(mic_wav))
                           else auto_layout(wav_levels(mic_wav, segs), 0.25, dur))
+            sc = None
+            if clip.get("scene_check", True):        # camera-only scenes, camera off (cached per segment)
+                from . import scenes
+                sc = scenes.analyze(src, clip["segs"], layout, work)
+                for w in ([sc["skipped"]] if sc.get("skipped") else []) + scenes.segment_warnings(clip["segs"], sc["spans"]):
+                    print(f"warning: clip {clip.get('id')}: {w}", file=sys.stderr)
             return style_v04.render(os.path.join(tmp, "list.txt"), segs, wout, clip, layout, prof, mic_blocks,
-                                    out, tmp)
+                                    out, tmp, sc)
 
         # stage 2: layout, subtitles, loudness
         # every piece has whole frames: number them instead of trusting the source's timestamps (a VOD's

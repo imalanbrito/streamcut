@@ -56,9 +56,9 @@ claude mcp add streamcut --env PATH="/opt/homebrew/opt/ffmpeg-full/bin:/opt/home
 | `search_transcript(query)` | Where a word or phrase is said (accent/case-insensitive). |
 | `read_transcript(start, end)` | Transcript of a range, one line per phrase (≤ 15 min). |
 | `get_frame(t)` | Still of the VOD at `t` (image). |
-| `preview_range(start, end, n?)` | n stills of a range tiled into one image. |
+| `preview_range(start, end, n?)` | n stills of a range tiled into one image; a text warning if the range (≤ 10 min) has a camera-only scene or the camera off. |
 | `list_clips()` / `get_clip(id)` | Clips of the project / one clip with its transcript. |
-| `add_clip(title, segs, ...)` / `update_clip(id, changes)` / `remove_clip(id)` | Edit `clips.json`. |
+| `add_clip(title, segs, ...)` / `update_clip(id, changes)` / `remove_clip(id)` | Edit `clips.json`. `add_clip` (and `update_clip` when `segs` change) returns `scene_warnings` per segment; `list_clips` shows them too. |
 | `render_clip(id)` | Background job: render `NN - Title.mp4` and verify it. |
 | `fix_words(map?, patches?, delete?, insert?)` | Correct the transcript (kept in `_trabajo/corrections.json`, re-applied to the original every time). |
 | `rename_project(new_name)` / `relink_vod(src)` | Rename the stream folder / point to a moved VOD (paths inside the project are relative). |
@@ -68,6 +68,16 @@ claude mcp add streamcut --env PATH="/opt/homebrew/opt/ffmpeg-full/bin:/opt/home
 
 Times are VOD seconds or `"h:mm:ss"`. Long operations return a `job_id`; poll `job_status`.
 The server instructions carry the workflow and the editorial criteria for clips.
+
+**Scene changes.** Every segment is checked at 2 frames per second (YuNet, saved in `_trabajo/scenes.json`): if
+the facecam box has no face and doesn't look like that stream's camera, and there is a big face elsewhere, it is a
+**camera-only** scene; with no face anywhere, the camera is **off or empty**. Style v04 shows camera-only stretches
+full screen following the face (framing `C`) and camera-off stretches without the card (framing `N`); the v05
+summary does the same. `add_clip`, `list_clips`, `preview_range` and `plan_summary` warn before rendering. If a
+warning is wrong, `scene_check: false` on the clip (or in the spec) turns it off. If the camera-only scene has its own chat, add its box to the
+OBS profile as `cam_only_chat` (2560x1440 canvas, like `chat`): it is always blurred in clips, and in the summary
+under the same rules as `chat`. If the box never has a face in the
+whole VOD (wrong OBS profile, a face the detector doesn't see), the check is skipped and says so.
 
 For v04, `add_clip` and `update_clip` accept `caption_mode` (`face` or `fixed`), which overrides the creator profile.
 In a summary spec, `chat_blur_ranges` takes pairs of VOD seconds and blurs the OBS chat box during those ranges. `blur_chat: true` covers the entire summary. `chapter_titles` overrides the creator's title setting for v05.

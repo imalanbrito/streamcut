@@ -57,9 +57,9 @@ claude mcp add streamcut --env PATH="/opt/homebrew/opt/ffmpeg-full/bin:/opt/home
 | `search_transcript(query)` | Dónde se dice una palabra o frase (sin importar acentos ni mayúsculas). |
 | `read_transcript(start, end)` | Transcripción de un tramo, una línea por frase (≤ 15 min). |
 | `get_frame(t)` | Imagen del VOD en `t`. |
-| `preview_range(start, end, n?)` | n imágenes de un tramo en una sola hoja. |
+| `preview_range(start, end, n?)` | n imágenes de un tramo en una sola hoja; si el tramo (≤ 10 min) tiene una escena de solo cámara o la cámara apagada, un aviso en texto. |
 | `list_clips()` / `get_clip(id)` | Clips del proyecto / un clip con su transcripción. |
-| `add_clip(title, segs, ...)` / `update_clip(id, changes)` / `remove_clip(id)` | Editan `clips.json`. |
+| `add_clip(title, segs, ...)` / `update_clip(id, changes)` / `remove_clip(id)` | Editan `clips.json`. `add_clip` (y `update_clip` al cambiar `segs`) devuelve `scene_warnings` por segmento; `list_clips` también los muestra. |
 | `render_clip(id)` | Trabajo en segundo plano: renderiza `NN - Título.mp4` y lo verifica. |
 | `fix_words(map?, patches?, delete?, insert?)` | Corrige la transcripción (se guarda en `_trabajo/corrections.json` y se vuelve a aplicar sobre el original cada vez). |
 | `rename_project(new_name)` / `relink_vod(src)` | Renombra la carpeta del stream / apunta a un VOD que se movió (las rutas dentro del proyecto son relativas). |
@@ -70,6 +70,17 @@ claude mcp add streamcut --env PATH="/opt/homebrew/opt/ffmpeg-full/bin:/opt/home
 Los tiempos son segundos del VOD o `"h:mm:ss"`. Las operaciones largas devuelven un `job_id`; consulta
 `job_status`. Las instrucciones del servidor incluyen el flujo de trabajo y el criterio editorial de
 los clips.
+
+**Cambios de escena.** Cada segmento se revisa a 2 cuadros por segundo (YuNet, guardado en `_trabajo/scenes.json`):
+si en la caja de la facecam no hay cara ni se parece a la cámara de ese stream, y hay una cara grande en otro lado,
+es una escena de **solo cámara**; si no hay cara en ningún lado, la cámara está **apagada o vacía**. El estilo v04
+muestra la solo cámara a pantalla completa siguiendo la cara (encuadre `C`) y la cámara apagada sin la tarjeta
+(encuadre `N`); el resumen v05 hace lo mismo. `add_clip`, `list_clips`, `preview_range` y `plan_summary` avisan
+antes de renderizar. Si un aviso está mal, `scene_check: false` en el clip (o en el spec) lo desactiva. Si la escena de solo cámara tiene
+su propio chat, agrega su caja al perfil de OBS como `cam_only_chat` (lienzo 2560×1440, igual que `chat`): se
+difumina siempre en los clips y en el resumen con las mismas reglas que `chat`. Si la caja
+nunca tiene una cara en todo el VOD (perfil de OBS equivocado, una cara que el detector no ve), la revisión se salta
+y lo dice.
 
 Para v04, `add_clip` y `update_clip` aceptan `caption_mode` (`face` o `fixed`), que prevalece sobre el perfil del creador.
 En el spec del resumen, `chat_blur_ranges` recibe pares de segundos del VOD y desenfoca el recuadro de chat de OBS durante esos intervalos. `blur_chat: true` abarca todo el resumen. `chapter_titles` controla los títulos de v05 por encima del ajuste del perfil.
