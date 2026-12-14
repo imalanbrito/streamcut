@@ -474,7 +474,8 @@ def delete_local(prof: dict, rows: list) -> list:
 def index_path(prof: dict) -> str:
     from .creator import labels
     root = archive_root(prof)
-    return os.path.join(root, f"{labels(prof.get("ui_language") or "en")['readme']} - {os.path.basename(root)}.txt")
+    readme = labels(prof.get("ui_language") or "en")["readme"]
+    return os.path.join(root, f"{readme} - {os.path.basename(root)}.txt")
 
 
 def index_text(prof: dict) -> str:

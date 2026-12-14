@@ -48,6 +48,9 @@ streamcut doctor
   profile or the OBS profile. `tests/test_generic.py` enforces this.
 - Stream-dependent constants (boxes, tracks, fonts) live in the OBS profile, never in code.
 - Tests use no real media: JSON fixtures or 2–8 s synthetic clips made with ffmpeg `lavfi`.
+- Python 3.10 is supported (CI runs 3.10 and 3.12): no syntax newer than 3.10, e.g. no f-string with the same
+  quotes nested inside (`f"{d["k"]}"` only works from 3.12). Run the tests on 3.10 before pushing, e.g.
+  `uv venv --python 3.10 /tmp/v310 && uv pip install --python /tmp/v310/bin/python -e ".[faces,mcp,dev]"`.
 - Code, comments and commit messages in English. Never commit media, VODs, `words.json` or models.
 - When you add or change an MCP tool or a clip field, update `docs/MCP.md` and `docs/MCP.en.md`,
   `docs/ARCHITECTURE.md` and the skill.
