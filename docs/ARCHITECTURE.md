@@ -58,7 +58,12 @@ and are rewritten), so a stream folder can be renamed (`rename_project`) and a m
 * `description`: text to post with the clip; written next to it as `NN - Title.txt`.
 * `style`: `"classic"` (split / punch-in / game) or `"v04"` (card over the game / tracked face, one word at a
   time, see `streamcut/style_v04.py`); default: the creator profile's `style`. The optional clip field
-  `caption_mode` overrides the creator profile with `"face"` (tracked placement) or `"fixed"`. Other v04-only fields:
+  `caption_mode` overrides the creator profile with `"face"` (tracked placement) or `"fixed"`. `game_view: "fit"`
+  (clip or creator profile; default `"crop"`) lays the clip out as the face on top (1080x1060: the tracked face
+  window, or the whole cam box centred in card moments), a white line, and the whole 16:9 stream frame at full
+  width (1080x608 at y = 1064) over a blurred, darkened copy of itself; in that panel the profile's `cam`,
+  `viewer_count` and `chat` boxes are smeared (`cover_boxes`) so the small facecam and viewers' names don't show.
+  For reactions to trailers and shows, where a 9:16 crop loses the content. Other v04-only fields:
   `face_ranges` (VOD ranges in face framing), `chat_cards` (`[["message", a, b], ...]`, drawn, no user names),
   `bw_ranges` (black and white), `key_words` (accent colour). Faces are tracked with YuNet (OpenCV
   `FaceDetectorYN`, model in `~/.streamcut/models/`) at 10 fps and smoothed inside each cut. The face framing

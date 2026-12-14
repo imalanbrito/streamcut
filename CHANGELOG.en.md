@@ -7,6 +7,9 @@ All notable changes. Versions follow the milestones in [docs/ROADMAP.md](docs/RO
 ## [Unreleased]
 
 ### Added
+- **Full view in v04 clips** (`game_view: "fit"` per clip or in the creator profile): the face on top and the whole
+  16:9 stream frame at full width, for reactions to trailers and shows; the scene's small facecam, viewer counter
+  and chat are smeared in that panel.
 - **Warning when the OBS profile doesn't fit the VOD**: opening a new project checks that the profile's facecam
   box follows that recording's overlay edges (12 frames, ~5 s); if not, `layout_warning` suggests a saved profile
   that does. New tool `set_layout(name)` switches it without editing files.

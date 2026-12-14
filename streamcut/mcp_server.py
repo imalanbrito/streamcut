@@ -333,7 +333,9 @@ def add_clip(title: str, segs: list, keep: list[int] | None = None, sub_from: fl
     (default: the creator's `caption_mode`); `sfx` [{"t": VOD time, "name": "vine boom", "vol": 0.4}, ...]:
     sound effects on punchlines (files in the creator's `sfx_dir`, matched by the words of the name; one every
     10-15 s at most); `game_view`: "fit" shows the whole stream frame at full width under the face (reactions
-    to trailers, shows, anything where cropping the game loses the content), "crop" (default) the usual crops.
+    to trailers, shows, anything where cropping the game loses the content; the scene's small facecam, viewer
+    counter and chat are smeared in that panel), "crop" the usual crops (default: the creator's `game_view`).
+    Not for normal gameplay: the fit panel is small.
     Returns the clip with its id, plus `scene_warnings` when a segment shows only the camera (a camera-only
     scene: rendered full screen following the face) or no camera (off, frozen, empty box: rendered without the
     card): look at them with preview_range before rendering. `scene_check`: false turns that detection off
@@ -367,8 +369,9 @@ def _with_scene_warnings(p: P.Project, clip: dict) -> dict:
 @tool
 def update_clip(clip_id: str, changes: dict) -> dict:
     """Change fields of a clip, e.g. {"title": "...", "segs": [[a, b], ...], "keep": [2],
-    "blur_ranges": [[a, b]], "music_ranges": [[a, b]], "description": "..."}. A null value removes an
-    optional field. Changing `segs` returns `scene_warnings` like add_clip."""
+    "blur_ranges": [[a, b]], "music_ranges": [[a, b]], "description": "...", "game_view": "fit"} — any field
+    add_clip takes. A null value removes an optional field (e.g. {"game_view": null}: back to the creator's
+    default). Changing `segs` returns `scene_warnings` like add_clip."""
     p = _project()
     cfg = p.clips()
     if "segs" in changes and changes["segs"]:

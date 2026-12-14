@@ -503,3 +503,51 @@ def test_set_layout_switches_the_profile_and_checks_it(tmp_path, monkeypatch):
     with pytest.raises(FileNotFoundError):
         p.set_layout("no-such-profile")
     assert Project.open(str(tmp_path / "stream")).layout_warning() is None     # reopening keeps it
+
+
+# --- 5. game_view "fit": the whole stream under the face -------------------------------------------------
+
+def test_fit_panel_covers_the_scene_facecam_counter_and_chat():
+    pytest.importorskip("cv2")
+    from streamcut.style_v04 import cover_boxes
+    rng = np.random.default_rng(0)
+    fr = np.full((1080, 1920, 3), 200, np.uint8)
+    fr[400:700, 40:440] = rng.integers(0, 255, (300, 400, 3))            # the small facecam: detailed
+    out = cover_boxes(fr, [(400, 300, 40, 400), None])
+    assert out[400:700, 40:440].std() < fr[400:700, 40:440].std() / 4     # smeared beyond recognition
+    assert (out[:, 600:] == fr[:, 600:]).all()                            # the rest of the stream untouched
+    assert (fr[400:700, 40:440] != out[400:700, 40:440]).any()            # a copy: the input is unchanged
+    assert fr[400:700, 40:440].std() > 50
+
+
+def test_game_view_values_are_checked_when_writing_the_clip():
+    from streamcut.project import add_clip, update_clip
+    cfg = {"clips": []}
+    c = add_clip(cfg, "t", [[1, 5]], game_view="fit")
+    with pytest.raises(ValueError, match="crop"):
+        add_clip(cfg, "t", [[1, 5]], game_view="full")
+    update_clip(cfg, c["id"], game_view=None)                             # null: back to the creator's default
+    assert "game_view" not in cfg["clips"][0]
+    from streamcut import creator
+    assert creator.DEFAULTS["game_view"] == "crop"                         # the creator can set the default
+
+
+@needs_ffmpeg
+@pytest.mark.skipif(not _faces_ok(), reason="needs OpenCV, Pillow and the YuNet model")
+def test_v04_fit_clip_covers_the_boxes_and_keeps_sync(silent_vod, tmp_path, monkeypatch):
+    import json
+    from streamcut import style_v04
+    from streamcut.verify import verify
+    from streamcut.vertical import render_clip
+    prof = tmp_path / "creator.json"
+    json.dump({"style": "v04", "game_view": "fit"}, open(prof, "w"))
+    monkeypatch.setenv("STREAMCUT_CREATOR", str(prof))
+    seen = []
+    real = style_v04.cover_boxes
+    monkeypatch.setattr(style_v04, "cover_boxes", lambda fr, boxes, **k: seen.append(boxes) or real(fr, boxes, **k))
+    lay = Layout(viewer_count=(342, 138, 85, 976), chat=(693, 651, 0, 0))
+    out = render_clip(silent_vod, {"id": "f", "title": "f", "segs": [[0.0, 2.0]], "keep": [0]}, SYNTH, "",
+                      str(tmp_path / "f.mp4"), lay, work=str(tmp_path / "w"))
+    assert seen and all(len([b for b in boxes if b]) == 3 for boxes in seen)      # cam, counter, chat
+    rep = verify(out, check_silence=False)
+    assert rep.ok, rep.problems

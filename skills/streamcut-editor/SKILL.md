@@ -152,6 +152,11 @@ time. Extra clip fields:
 
 - `caption_mode`: `face` follows the tracked face within the card or face area, and `fixed` keeps the word
   in a fixed position. Set it per clip when overriding the creator profile.
+- `game_view: "fit"`: the whole stream frame at full width under the face. Use it for reactions to trailers,
+  shows, award ceremonies, videos — anything where what matters is the whole screen and a 9:16 crop would
+  leave it out of frame. Not for normal gameplay: the panel is small, the usual crops read better on a phone.
+  The creator profile can make it the default (`game_view`); `{"game_view": null}` in `update_clip` goes back
+  to that default.
 - `face_ranges`: VOD ranges in face framing (card everywhere else). Put the face where the reaction or the
   talking is the point; leave the card when what happens in the game is the joke. Without it the framing
   follows who is talking, with `keep` pieces and chat cards on the card.

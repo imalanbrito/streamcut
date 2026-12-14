@@ -124,10 +124,17 @@ def next_id(clips: list, kind: str | None) -> str:
     return f"{prefix}{n:02d}"
 
 
+def check_values(fields: dict) -> None:
+    """Reject values of clip fields that the render would refuse, while the agent is still writing the clip."""
+    if fields.get("game_view") not in (None, "crop", "fit"):
+        raise ValueError(f"game_view must be \"crop\" or \"fit\", not {fields['game_view']!r}")
+
+
 def add_clip(cfg: dict, title: str, segs, vod_dur: float | None = None, **opts) -> dict:
     unknown = set(opts) - CLIP_FIELDS
     if unknown:
         raise ValueError(f"unknown clip fields: {sorted(unknown)}")
+    check_values(opts)
     clip = {"id": next_id(cfg["clips"], opts.get("kind")), "title": title, "segs": validate_segs(segs, vod_dur)}
     clip.update({k: v for k, v in opts.items() if v is not None})
     cfg["clips"].append(clip)
@@ -146,6 +153,7 @@ def update_clip(cfg: dict, clip_id: str, vod_dur: float | None = None, **changes
     unknown = set(changes) - CLIP_FIELDS
     if unknown:
         raise ValueError(f"unknown clip fields: {sorted(unknown)}")
+    check_values(changes)
     c = find_clip(cfg, clip_id)
     for k, v in changes.items():
         if v is None:

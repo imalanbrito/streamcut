@@ -61,6 +61,8 @@ FIT_TOP = 1060                       # face area height (Z: face window; S: whol
 FIT_GAME_Y = FIT_TOP + 4             # top of the 1080x608 game panel (a 4 px white line above it)
 FIT_GAME_H = 608
 FIT_CARD_Y = FIT_GAME_Y + FIT_GAME_H + 24   # chat cards under the game panel
+GAME_VIEWS = ("crop", "fit")
+COVER_PAD = 8                        # px (1920 frame) around a box covered in the fit panel: the overlay's frame
 
 
 # ------------------------------------------------------------------------------- pure helpers
@@ -152,6 +154,28 @@ def fit_cam_box(cam_w: float, cam_h: float) -> tuple:
     """game_view "fit", S: the whole cam box at full width, centred in the face area (w, h, x, y)."""
     h = int(min(FIT_TOP, WO * cam_h / cam_w))
     return (WO, h, 0, (FIT_TOP - h) // 2)
+
+
+def cover_boxes(fr: np.ndarray, boxes: list, pad: int = COVER_PAD) -> np.ndarray:
+    """A copy of the frame with each box (w, h, x, y; frame pixels) smeared beyond recognition: the fit panel
+    shows the whole stream, where the scene's own small facecam (shown big above it), viewer counter and chat
+    (viewers' names) would otherwise be seen."""
+    import cv2
+    out = fr.copy()
+    H, W = out.shape[:2]
+    for b in boxes:
+        if not b:
+            continue
+        w, h, x, y = b
+        x0, y0 = max(0, int(x) - pad), max(0, int(y) - pad)
+        x1, y1 = min(W, int(x + w) + pad), min(H, int(y + h) + pad)
+        if x1 - x0 < 2 or y1 - y0 < 2:
+            continue
+        reg = out[y0:y1, x0:x1]
+        small = cv2.resize(reg, (max(2, (x1 - x0) // 20), max(2, (y1 - y0) // 20)), interpolation=cv2.INTER_AREA)
+        smear = cv2.resize(small, (x1 - x0, y1 - y0), interpolation=cv2.INTER_LINEAR)
+        out[y0:y1, x0:x1] = cv2.GaussianBlur(smear, (0, 0), max(4.0, max(x1 - x0, y1 - y0) / 30))
+    return out
 
 
 def face_on_screen(mode: str, fx: float, fy: float, fh: float, cam_w: float, cam_h: float,
@@ -548,8 +572,13 @@ def render(list_path: str, segs: list, words_out: list, clip: dict, layout: Layo
     def sharpen(img):
         return cv2.addWeighted(img, 1.6, cv2.GaussianBlur(img, (0, 0), 2.0), -0.6, 0)
 
-    fit = (clip.get("game_view") or prof.get("game_view") or "crop") == "fit"
+    game_view = clip.get("game_view") or prof.get("game_view") or "crop"
+    if game_view not in GAME_VIEWS:
+        raise ValueError(f"unknown game_view {game_view!r} (crop or fit)")
+    fit = game_view == "fit"
     fitbox = fit_cam_box(cw, ch)
+    chat_box = tuple(float(v) * K for v in layout.chat) if layout.chat else None
+    panel_cover = [B["cam"], B["viewers"], chat_box]                # what the fit panel must not show
 
     co_chat = tuple(int(v * K) for v in layout.cam_only_chat) if layout.cam_only_chat else None
 
@@ -567,8 +596,9 @@ def render(list_path: str, segs: list, words_out: list, clip: dict, layout: Layo
         bg = cv2.resize(cv2.GaussianBlur(small, (0, 0), 3), (int(HO * 16 / 9), HO), interpolation=cv2.INTER_LINEAR)
         ox = (bg.shape[1] - WO) // 2
         cv = (bg[:, ox:ox + WO].astype(np.float32) * 0.42).astype(np.uint8)
+        panel = cv2.resize(cover_boxes(fr, panel_cover), (WO, FIT_GAME_H), interpolation=cv2.INTER_AREA)
         if mode == "N":                                  # no camera: only the stream panel
-            cv[FIT_GAME_Y:FIT_GAME_Y + FIT_GAME_H] = cv2.resize(fr, (WO, FIT_GAME_H), interpolation=cv2.INTER_AREA)
+            cv[FIT_GAME_Y:FIT_GAME_Y + FIT_GAME_H] = panel
             return cv
         if mode == "S":
             bw_, bh_, bx_, by_ = fitbox
@@ -578,7 +608,7 @@ def render(list_path: str, segs: list, words_out: list, clip: dict, layout: Layo
             x0, y0, w, h = face_window(fxv, fyv, cw, ch, WO, FIT_TOP)
             crop = fr[int(cy + y0):int(cy + y0 + h), int(cx + x0):int(cx + x0 + w)]
             cv[0:FIT_TOP] = sharpen(cv2.resize(crop, (WO, FIT_TOP), interpolation=cv2.INTER_LANCZOS4))
-        cv[FIT_GAME_Y:FIT_GAME_Y + FIT_GAME_H] = cv2.resize(fr, (WO, FIT_GAME_H), interpolation=cv2.INTER_AREA)
+        cv[FIT_GAME_Y:FIT_GAME_Y + FIT_GAME_H] = panel
         cv2.line(cv, (0, FIT_TOP + 1), (WO, FIT_TOP + 1), (255, 255, 255), 4)
         return cv
 

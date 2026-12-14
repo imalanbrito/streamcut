@@ -86,7 +86,7 @@ difumina siempre en los clips y en el resumen con las mismas reglas que `chat`. 
 nunca tiene una cara en todo el VOD (perfil de OBS equivocado, una cara que el detector no ve), la revisión se salta
 y lo dice.
 
-Para v04, `add_clip` y `update_clip` aceptan `caption_mode` (`face` o `fixed`), que prevalece sobre el perfil del creador.
+Para v04, `add_clip` y `update_clip` aceptan `caption_mode` (`face` o `fixed`), que prevalece sobre el perfil del creador, y `game_view`: `fit` pone el cuadro completo del stream (16:9) a todo lo ancho debajo de la cara, para reacciones a tráileres, shows o cualquier cosa donde importa toda la pantalla; en ese panel se difuminan la cámara chica de la escena, el contador y el chat del perfil de OBS. `crop` (por defecto, o el `game_view` del perfil del creador) usa los recortes de siempre. `null` en `update_clip` quita el campo.
 En el spec del resumen, `chat_blur_ranges` recibe pares de segundos del VOD y desenfoca el recuadro de chat de OBS durante esos intervalos. `blur_chat: true` abarca todo el resumen. `chapter_titles` controla los títulos de v05 por encima del ajuste del perfil.
 
 ## Ejemplo de sesión

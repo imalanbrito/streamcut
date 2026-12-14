@@ -20,9 +20,10 @@ Hoy el modo es *streamer*; después vendrán vlog, podcast y tutorial (ver `docs
 
 ## Estado actual (léelo) — actualizado 2026-12-13
 
-- **Siguiente trabajo: v0.7** (5 mejoras, sección "v0.7 — mejoras pendientes" abajo). La vista completa
-  `game_view: "fit"` ya está en el código **sin commit** (`style_v04.py`, `project.py`, `mcp_server.py`,
-  `tests/test_v04.py`).
+- **v0.7 hecha** (2026-12-13, sección "v0.7" abajo, notas "Hecho" en cada mejora): pausas que `verify` rechazaba,
+  cambios de escena (`scenes.py`), almacenamiento y archivo (`storage.py`), aviso de perfil de OBS equivocado
+  (`profile.check_fit`, `set_layout`) y la vista completa `game_view: "fit"`. Falta: copiar diciembre al disco externo
+  cuando se terminen de grabar los streams del mes (el autor lo pidió así).
 - **v0.6 hecha** (commit `fa33572`): efectos de sonido en clips (`sfx`, `handle_sfx`, `sfx_dir` del perfil),
   subtítulos que siguen la cara en los verticales (`caption_mode: "face"`), contador nítido aunque se desenfoque el
   juego, `chat_blur_ranges` y resumen sin títulos de capítulo (`summary_titles: false`).
@@ -243,7 +244,7 @@ tool `set_layout(name)` cambia el perfil y lo vuelve a revisar. Probado por MCP 
 avisa y sugiere `escena-2026-12-10-reaccion`; después de `set_layout` el aviso desaparece. Tests en
 `tests/test_v07.py` (cuadros sintéticos).
 
-### 5. [ ] Terminar la vista completa `game_view: "fit"` (reacciones)
+### 5. [x] Terminar la vista completa `game_view: "fit"` (reacciones)
 
 **Ya hecho (2026-12-11, sin commit):** `style_v04.py` (`FIT_*`, `fit_cam_box`, `compose_fit`, `face_on_screen(…, fit)`),
 `project.py` (`game_view` en `CLIP_FIELDS`), `mcp_server.add_clip(game_view=…)`, test
@@ -263,6 +264,17 @@ re-renderizaron así y pasaron `verify`. También se puede poner por defecto en 
 - Correr el `pytest` real y hacer commit.
 
 **Tests:** geometría (ya está); que el panel tenga las cajas tapadas (cuadro sintético con un color en la caja `cam`).
+
+**Hecho (2026-12-13), notas:** `style_v04.cover_boxes` difumina (reducir ×20, volver a escalar, gaussiana) las cajas
+`cam`, `viewer_count` y `chat` del perfil de OBS, con 8 px de margen por el marco del overlay, en el panel 16:9 (también en
+`N`, sin cámara). `game_view` ya está en el perfil de creador (`crop` por defecto; antes `save_creator_profile` lo
+rechazaba) y un valor desconocido se rechaza al escribir el clip (`project.check_values`) y al renderizar.
+`update_clip` documenta `game_view` y que `null` quita el campo (vuelve al del perfil). Documentado en MCP, CREATOR,
+ARCHITECTURE y la skill. Clip 03 de los Game Awards re-renderizado en el scratchpad: la cámara chica del panel sale
+difuminada, 64.85 s, `verify` OK. El contador de Twitch del panel se sigue viendo porque `escena-2026-12-10-reaccion`
+no tiene `viewer_count` (medido: ~`[342, 150, 80, 972]`, casi igual al de la escena normal).
+
+**v0.7 completa (2026-12-13).**
 
 
 ## v0.4.1 — usuario del canal menos invasivo (2026-12-04)
@@ -655,8 +667,8 @@ Clip con mejor resultado: *"En búsqueda del taconcito en GTA VI"* — 78K vista
 
 ## Siguientes pasos sugeridos
 
-0. **v0.7** (sección "v0.7 — mejoras pendientes", arriba): pausas vs `verify`, cambios de escena, almacenamiento y
-   archivo al disco externo, aviso de perfil de OBS equivocado y terminar `game_view: "fit"`.
+0. ✅ **v0.7** (sección "v0.7", arriba). Pendiente de datos reales: `cam_only_chat` y `viewer_count` del perfil de la
+   escena de reacción, y probar `archive --go` con diciembre completo.
 1. Terminar la checklist de la v0.2 (arriba). Después, portar el resto de la lista anterior con tests.
 2. ✅ Perfiles asistidos: `streamcut profile <VOD> --name X` / MCP `detect_layout` (caja de facecam + pistas de
    audio, vista previa) → `~/.streamcut/profiles/X.json`, usable como `--layout X`. Perfil del autor:

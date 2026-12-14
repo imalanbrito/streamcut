@@ -47,6 +47,8 @@ DEFAULTS: dict = {
     "summary_style": "classic",     # horizontal summary: "classic" (karaoke subtitles, stickers) or "v05" (camera card, words on it)
     "summary_titles": True,         # v05 summary: number + title at the start of each chapter
     "caption_mode": "face",         # v04 vertical clips: "face" (word on the chest, following the head) or "fixed"
+    "game_view": "crop",            # v04 vertical clips: "crop" (9:16 crops of the game) or "fit" (the whole stream
+                                    # frame under the face: reactions to trailers and shows)
     "sfx_dir": None,                # folder with the creator's sound effects (clip `sfx`, summary effects)
     "handle_sfx": None,             # sound effect when the channel-name tag pops in, e.g. "pop"
     "handle_sfx_vol": 0.5,

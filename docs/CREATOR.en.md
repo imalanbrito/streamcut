@@ -28,6 +28,7 @@ lives in `~/.streamcut/creator.json` (or the file named by `$STREAMCUT_CREATOR`)
 | `summary_style` | Horizontal summary style: `classic` (karaoke subtitles, stickers) or `v05` (camera card with the words, chat cards, chapter titles; no stickers) | `classic` |
 | `summary_titles` | Show each v05 chapter's number and title at the start. The spec can override this with `chapter_titles`. | `true` |
 | `caption_mode` | v04 clips: `face` follows the head and places the word below it, inside the card or face area. `fixed` uses the original fixed placement. | `face` |
+| `game_view` | v04 clips: `crop` (9:16 crops of the game) or `fit` (the whole stream frame under the face, for reactions); each clip can override it | `crop` |
 | `sfx_dir` | Folder with your sound effects (clips and the summary look them up by the words of the name: `vine boom` → "Vine boom sound effect.mp3") | — |
 | `handle_sfx` / `handle_sfx_vol` | Sound effect when the channel-name tag pops in (e.g. `pop`) and its volume | — / `0.5` |
 | `vods_root` | Folder with your recordings (default: the one your projects' VODs are in) | — |

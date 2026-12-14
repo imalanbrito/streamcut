@@ -7,6 +7,9 @@ Todos los cambios importantes. Las versiones siguen las etapas de [docs/ROADMAP.
 ## [Sin publicar]
 
 ### Agregado
+- **Vista completa en los clips v04** (`game_view: "fit"` por clip o en el perfil de creador): la cara arriba y el
+  cuadro completo del stream 16:9 a todo lo ancho, para reacciones a tráileres y shows; en ese panel se difuminan
+  la cámara chica de la escena, el contador y el chat.
 - **Aviso cuando el perfil de OBS no coincide con el VOD**: al abrir un proyecto nuevo se revisa que la caja de la
   facecam del perfil siga los bordes del overlay de esa grabación (12 cuadros, ~5 s); si no, `layout_warning`
   sugiere el perfil guardado que sí coincide. Tool nueva `set_layout(name)` para cambiarlo sin editar archivos.
