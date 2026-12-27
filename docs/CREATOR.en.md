@@ -29,6 +29,8 @@ lives in `~/.streamcut/creator.json` (or the file named by `$STREAMCUT_CREATOR`)
 | `summary_titles` | Show each v05 chapter's number and title at the start. The spec can override this with `chapter_titles`. | `true` |
 | `caption_mode` | v04 clips: `face` follows the head and places the word below it, inside the card or face area. `fixed` uses the original fixed placement. | `face` |
 | `game_view` | v04 clips: `crop` (9:16 crops of the game) or `fit` (the whole stream frame under the face, for reactions); each clip can override it | `crop` |
+| `framing` | v04 clips: `stream` (facecam box + game) or `vlog` (videos without a facecam: vlogs, one-camera podcasts; a 9:16 crop that follows the face over the whole frame); each clip can override it | `stream` |
+| `handles` | Other channel names a clip can pick with `"handle": "<key>"`, e.g. for a clip posted on another platform: `{"youtube": {"text": "@yourchannel", "color": [255, 0, 0], "icon": "~/path/logo.png", "border": null}}` (`border`: border colour, `null` = no border; white by default). `icon`: a PNG of yours (e.g. the platform's official logo), `"none"` (text only) or nothing (the usual speech bubble) | `{}` |
 | `sfx_dir` | Folder with your sound effects (clips and the summary look them up by the words of the name: `vine boom` → "Vine boom sound effect.mp3") | — |
 | `handle_sfx` / `handle_sfx_vol` | Sound effect when the channel-name tag pops in (e.g. `pop`) and its volume | — / `0.5` |
 | `vods_root` | Folder with your recordings (default: the one your projects' VODs are in) | — |

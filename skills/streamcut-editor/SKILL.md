@@ -157,6 +157,13 @@ time. Extra clip fields:
   leave it out of frame. Not for normal gameplay: the panel is small, the usual crops read better on a phone.
   The creator profile can make it the default (`game_view`); `{"game_view": null}` in `update_clip` goes back
   to that default.
+- `framing: "vlog"`: for videos without a facecam (vlogs, one-camera podcasts). Open the project with an OBS
+  profile whose camera is the whole frame (`detect_layout(cam=[2560, 1440, 0, 0])`) and set `scene_check: false`.
+  The clip is a 9:16 crop that follows whoever is talking; put landscapes, stages and group shots in
+  `wide_ranges` (the whole 16:9 frame, centred). If the video already has captions burned in, set
+  `content_box` to leave them out of the crop, and keep `wide_ranges` off those stretches (they would show twice).
+- `handle: "<key>"`: one of the creator profile's `handles`, when the clip goes to another platform than the
+  default channel name (e.g. a clip from a YouTube vlog).
 - `face_ranges`: VOD ranges in face framing (card everywhere else). Put the face where the reaction or the
   talking is the point; leave the card when what happens in the game is the joke. Without it the framing
   follows who is talking, with `keep` pieces and chat cards on the card.

@@ -40,14 +40,20 @@ K = SRC_W / CANVAS_W                 # canvas (2560x1440) -> frame coordinates
 
 CARD = (1000, 640, 40, 70, 44)       # w, h, x, y, radius
 FACE_H, STRIP_H = 1180, 740
-CAPTION_Y = {"S": 600, "Z": 1000, "C": 1250, "N": 1350}    # caption centre (caption_mode "fixed")
+CAPTION_Y = {"S": 600, "Z": 1000, "C": 1250, "N": 1350, "W": 1480}    # caption centre (caption_mode "fixed")
 WORD_BELOW = 0.95                    # caption_mode "face": word centre this many face heights below the face centre
-CARD_Y = {"S": 700, "Z": 1110, "C": 1350, "N": 700}       # chat card top
+CARD_Y = {"S": 700, "Z": 1110, "C": 1350, "N": 700, "W": 360}       # chat card top
 COUNTER_Y = {"S": 95, "Z": 30, "N": 30}                    # no counter in C (another scene)
 COUNTER_SCALE = 1.6
 PILL_Y = 1560                        # handle_mode "fixed" (v0.4): pill top, whole clip
-TAG_Y = {"S": CARD[3] + CARD[1], "Z": FACE_H, "C": 1800}    # handle_mode "tag": tag centre on the card's
+TAG_Y = {"S": CARD[3] + CARD[1], "Z": FACE_H, "C": 1800, "W": 1800}    # handle_mode "tag": tag centre on the card's
                                                               # bottom edge / the split; not shown in N
+# framing "vlog" (videos without a facecam: vlogs, podcasts filmed with one camera): every frame is "C" (a 9:16
+# crop of the whole frame following the face) except `wide_ranges`, shown "W": the whole 16:9 frame at full width,
+# centred, over a blurred copy of itself (landscapes, a stage, a group shot).
+FRAMINGS = ("stream", "vlog")
+WIDE_H = 608
+WIDE_Y = (1920 - WIDE_H) // 2
 C_FACE_AT = 0.36                     # framing C: face centre at this fraction of the crop's height
 TAG_SIZE, TAG_H, TAG_BORDER, TAG_ALPHA = 32, 62, 4, 0.92
 TAG_DELAY, TAG_FIRST_Z, TAG_OUT, TAG_OUTRO, TAG_MIN_CLIP = 0.3, 8.0, 0.25, 2.0, 8.0
@@ -116,6 +122,43 @@ def frame_modes(n: int, bounds: list, keep: list, blocks: list | None, cards: li
         for f in range(max(0, int(round(s * FPS))), min(n, int(round(e * FPS)))):
             modes[f] = "S"
     return modes
+
+
+def vlog_modes(n: int, segs: list, wide_ranges: list, content: list | None = None) -> tuple:
+    """framing "vlog": (modes, contents) for the n output frames: "C" over the whole frame (or over `content`,
+    the clip's `content_box` (w, h, x, y) on the 2560x1440 canvas, e.g. to leave out captions burned into the
+    video), "W" inside `wide_ranges` (VOD time)."""
+    modes = ["C"] * n
+    for s, e in spans_out(segs, wide_ranges):
+        for f in range(max(0, int(round(s * FPS))), min(n, int(round(e * FPS)))):
+            modes[f] = "W"
+    box = tuple(float(v) * K for v in content) if content else (SRC_W, SRC_H, 0, 0)
+    return modes, [box] * n
+
+
+def handle_profile(prof: dict, clip: dict) -> tuple:
+    """The creator profile with the clip's channel name, and the tag's icon. A clip's `"handle": "<key>"` picks
+    one of the profile's `handles` ({"youtube": {"text": "@me", "color": [r, g, b], "icon": "a.png"|"none"}}):
+    its text and colour replace `handle` / `handle_color` for that clip. icon: a PNG file (drawn at the left of
+    the tag), "none" (text only) or missing (the speech-bubble glyph)."""
+    key = clip.get("handle")
+    if not isinstance(key, str):
+        return prof, None
+    spec = (prof.get("handles") or {}).get(key)
+    if not spec:
+        raise ValueError(f"handle {key!r} is not in the creator profile's handles")
+    out = {**prof, "handle": spec.get("text", "")}
+    if spec.get("color"):
+        out["handle_color"] = spec["color"]
+    if "border" in spec:
+        out["handle_border"] = spec["border"]
+    icon = spec.get("icon")
+    if icon and icon != "none":
+        icon = os.path.expanduser(icon)
+        if not os.path.exists(icon):
+            print(f"warning: handle icon {icon!r} not found; text only", file=sys.stderr)
+            icon = "none"
+    return out, icon
 
 
 def apply_scenes(modes: list, labels: list | None) -> list:
@@ -368,7 +411,7 @@ def font_file(family: str, style: str = "Bold") -> str | None:
 class Graphics:
     """Pre-drawn overlays (BGRA numpy images), with a cache for caption words."""
 
-    def __init__(self, font: str, accent=(255, 214, 0), handle_color=(145, 70, 255)):
+    def __init__(self, font: str, accent=(255, 214, 0), handle_color=(145, 70, 255), handle_border=(255, 255, 255)):
         from PIL import ImageFont
         self.ImageFont = ImageFont
         self.path = font_file(font, "Bold")
@@ -376,6 +419,7 @@ class Graphics:
             print(f"warning: no bold file for font {font!r}; using Pillow's default font", file=sys.stderr)
         self.accent = tuple(accent)
         self.handle_color = tuple(handle_color)
+        self.handle_border = tuple(handle_border) if handle_border else None      # None: no border
         self.cache: dict = {}
 
     def font(self, size: int):
@@ -425,19 +469,33 @@ class Graphics:
             d.text((60, 92 + lh * k), ln, font=f, fill=(20, 20, 20, 255), anchor="lm")
         return self._bgra(im)
 
-    def pill(self, text: str, size: int = PILL_SIZE, h: int = 86, border: int = 6):
+    def pill(self, text: str, size: int = PILL_SIZE, h: int = 86, border: int = 6, icon: str | None = None):
         """The channel name on a pill with a speech-bubble glyph (v0.4: 44 px text, 86 px high; the tag of
         v0.4.1: 32 px, 62 px high, 4 px border)."""
         from PIL import Image, ImageDraw
         k = h / 86
         f = self.font(size)
         gx = lambda v: int(round(v * k))                                          # glyph scaled with the pill
-        w = int(f.getlength(text) + gx(150))
         c = self.handle_color + (255,)
+        logo = None
+        if icon and icon != "none":                                               # the creator's own icon file
+            logo = Image.open(icon).convert("RGBA")
+            lh = gx(44)
+            logo = logo.resize((max(1, round(logo.width * lh / logo.height)), lh), Image.LANCZOS)
+        lead = gx(30) if icon == "none" else (gx(26) + logo.width + gx(18) if logo else gx(92))
+        w = int(f.getlength(text) + lead + gx(58 if icon == "none" else 58))
         im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         d = ImageDraw.Draw(im)
-        d.rounded_rectangle((0, 0, w - 1, h - 1), radius=h // 2, fill=(255, 255, 255, 255))
-        d.rounded_rectangle((border, border, w - 1 - border, h - 1 - border), radius=h // 2 - border, fill=c)
+        if self.handle_border:
+            d.rounded_rectangle((0, 0, w - 1, h - 1), radius=h // 2, fill=self.handle_border + (255,))
+            d.rounded_rectangle((border, border, w - 1 - border, h - 1 - border), radius=h // 2 - border, fill=c)
+        else:
+            d.rounded_rectangle((0, 0, w - 1, h - 1), radius=h // 2, fill=c)
+        if icon:
+            if logo:
+                im.alpha_composite(logo, (gx(26), (h - logo.height) // 2))
+            d.text((lead, h / 2), text, font=f, fill=(255, 255, 255, 255), anchor="lm")
+            return self._bgra(im)
         d.rounded_rectangle((gx(26), gx(20), gx(72), gx(58)), radius=gx(8), fill=(255, 255, 255, 255))   # bubble
         d.polygon([(gx(34), gx(56)), (gx(34), gx(70)), (gx(48), gx(56))], fill=(255, 255, 255, 255))
         d.rectangle((gx(40), gx(30), gx(45), gx(45)), fill=c)
@@ -445,8 +503,8 @@ class Graphics:
         d.text((gx(92), h / 2), text, font=f, fill=(255, 255, 255, 255), anchor="lm")
         return self._bgra(im)
 
-    def tag(self, text: str):
-        return self.pill(text, TAG_SIZE, TAG_H, TAG_BORDER)
+    def tag(self, text: str, icon: str | None = None):
+        return self.pill(text, TAG_SIZE, TAG_H, TAG_BORDER, icon=icon)
 
 
 def rounded_mask(w: int, h: int, r: int) -> np.ndarray:
@@ -538,10 +596,19 @@ def render(list_path: str, segs: list, words_out: list, clip: dict, layout: Layo
         from .scenes import per_frame
         labels, contents = per_frame(n, segs, scenes["spans"], (SRC_W, SRC_H, 0, 0))
         modes = apply_scenes(modes, labels)
+    framing = clip.get("framing") or prof.get("framing") or "stream"
+    if framing not in FRAMINGS:
+        raise ValueError(f"unknown framing {framing!r} (stream or vlog)")
+    if framing == "vlog":
+        modes, contents = vlog_modes(n, segs, clip.get("wide_ranges") or [], clip.get("content_box"))
     bw = spans_out(segs, clip.get("bw_ranges") or [])
     keys = {str(k).lower() for k in list(prof.get("key_words") or []) + list(clip.get("key_words") or [])}
     caps = captions(words_out)
-    fx, fy, fh, found = track_face(list_path, B["cam"], n, bounds)
+    if any(m in "SZ" for m in modes):
+        fx, fy, fh, found = track_face(list_path, B["cam"], n, bounds)
+    else:                                   # only C / W / N frames: the facecam box is never shown
+        fx = fy = fh = [0.0] * n
+        found = True
     cap_mode = clip.get("caption_mode") or prof.get("caption_mode") or "face"
     if cap_mode not in ("face", "fixed"):
         raise ValueError(f"unknown caption_mode {cap_mode!r} (face or fixed)")
@@ -553,13 +620,15 @@ def render(list_path: str, segs: list, words_out: list, clip: dict, layout: Layo
     else:
         gx_ = gy_ = gh_ = None
 
-    g = Graphics(layout.font, prof.get("accent_color") or (255, 214, 0), prof.get("handle_color") or (145, 70, 255))
+    prof, hicon = handle_profile(prof, clip)
+    g = Graphics(layout.font, prof.get("accent_color") or (255, 214, 0), prof.get("handle_color") or (145, 70, 255),
+                 prof.get("handle_border", (255, 255, 255)))
     card_imgs = [(s, e, g.chat_card(t)) for t, s, e in cards]
     handle_mode = prof.get("handle_mode") or "tag"
     handle = handle_spans(modes, n, cards, prof, clip)
     pill = None
     if handle:
-        pill = g.pill(prof["handle"]) if handle_mode == "fixed" else g.tag(prof["handle"])
+        pill = g.pill(prof["handle"], icon=hicon) if handle_mode == "fixed" else g.tag(prof["handle"], icon=hicon)
     cmask = rounded_mask(CARD[0], CARD[1], CARD[4])
     vbox = B["viewers"] if clip.get("viewer_count") else None
     if clip.get("viewer_count") and not vbox:
@@ -613,9 +682,19 @@ def render(list_path: str, segs: list, words_out: list, clip: dict, layout: Layo
         cv2.line(cv, (0, FIT_TOP + 1), (WO, FIT_TOP + 1), (255, 255, 255), 4)
         return cv
 
+    def compose_w(fr):
+        small = cv2.resize(fr, (192, 108), interpolation=cv2.INTER_AREA)
+        bg = cv2.resize(cv2.GaussianBlur(small, (0, 0), 3), (int(HO * 16 / 9), HO), interpolation=cv2.INTER_LINEAR)
+        ox = (bg.shape[1] - WO) // 2
+        cv = (bg[:, ox:ox + WO].astype(np.float32) * 0.42).astype(np.uint8)
+        cv[WIDE_Y:WIDE_Y + WIDE_H] = cv2.resize(fr, (WO, WIDE_H), interpolation=cv2.INTER_AREA)
+        return cv
+
     def compose(fr, mode, fxv, fyv, f):
         if mode == "C":
             return compose_c(fr, f)
+        if mode == "W":
+            return compose_w(fr)
         if fit:
             return compose_fit(fr, mode, fxv, fyv)
         if mode in "SN":
@@ -672,7 +751,7 @@ def render(list_path: str, segs: list, words_out: list, clip: dict, layout: Layo
         t = f / FPS
         mode = modes[f]
         cv = compose(fr, mode, fx[f], fy[f], f)
-        if vbox and mode != "C":
+        if vbox and mode not in "CW":
             box = counter(fr)
             blend(cv, box, WO - box.shape[1] - 30, COUNTER_Y[mode])
         if any(s <= t < e for s, e in bw):
@@ -689,13 +768,13 @@ def render(list_path: str, segs: list, words_out: list, clip: dict, layout: Layo
             if span:
                 sc, al = tag_look(t, span, dur)
                 im = scaled(pill, sc)
-                blend(cv, im, (WO - im.shape[1]) // 2, int((FIT_TOP if fit and mode != "C" else TAG_Y[mode])
+                blend(cv, im, (WO - im.shape[1]) // 2, int((FIT_TOP if fit and mode not in "CW" else TAG_Y[mode])
                                                             - im.shape[0] / 2),
                       TAG_ALPHA * al)
         for s0, e0, img in card_imgs:
             if s0 <= t < e0:
                 im = scaled(img, pop_scale(t, s0, e0))
-                y = int((FIT_CARD_Y if fit and mode != "C" else CARD_Y[mode]) + 6 * math.sin(2 * math.pi * (t - s0) / 1.8) - (im.shape[0] - img.shape[0]) / 2)
+                y = int((FIT_CARD_Y if fit and mode not in "CW" else CARD_Y[mode]) + 6 * math.sin(2 * math.pi * (t - s0) / 1.8) - (im.shape[0] - img.shape[0]) / 2)
                 blend(cv, im, (WO - im.shape[1]) // 2, y)
         while ci < len(caps) and caps[ci][1] <= t:
             ci += 1
@@ -707,8 +786,8 @@ def render(list_path: str, segs: list, words_out: list, clip: dict, layout: Layo
             if img.shape[1] * sc > wmax:
                 sc *= wmax / (img.shape[1] * sc)
             im = scaled(img, sc)
-            if cap_mode == "fixed" or mode == "N":       # N: no face to follow
-                y = FIT_TOP - 160 if fit and mode != "C" else CAPTION_Y[mode]
+            if cap_mode == "fixed" or mode in "NW":      # N, W: no face to follow
+                y = FIT_TOP - 160 if fit and mode not in "CW" else CAPTION_Y[mode]
                 blend(cv, im, (WO - im.shape[1]) // 2, int(y - im.shape[0] / 2))
             elif mode == "C":                            # on the chest of the full-screen camera
                 x0, y0, w, h = c_window(gx_[f], gy_[f], contents[f])

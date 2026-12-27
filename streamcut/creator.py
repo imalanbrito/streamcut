@@ -45,6 +45,10 @@ DEFAULTS: dict = {
     "handle_seconds": 3.5,          # how long the tag stays when it pops in
     "handle_outro": True,           # show the tag again in the last 2 s (a call to follow)
     "handle_color": [145, 70, 255], # style v04: pill colour (RGB)
+    "handles": {},                  # other channel names a clip can pick with "handle": "<key>":
+                                    # {"<key>": {"text": "@name", "color": [r, g, b], "icon": "<png path>"|"none",
+                                    #            "border": [r, g, b] | None (no border)}}
+    "framing": "stream",            # v04 vertical clips: "stream" (facecam box + game) or "vlog" (no facecam)
     "accent_color": [255, 214, 0],  # style v04: key words, chat card border
     "key_words": [],                # style v04: words always shown in the accent colour
     "summary_style": "classic",     # horizontal summary: "classic" (karaoke subtitles, stickers) or "v05" (camera card, words on it)

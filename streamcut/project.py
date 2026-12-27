@@ -113,7 +113,8 @@ def validate_segs(segs, vod_dur: float | None = None) -> list:
 
 CLIP_FIELDS = {"title", "segs", "keep", "sub_from", "mode", "layout", "blur_ranges", "music_ranges", "kind", "n",
                "cam_x", "description", "viewer_count", "style", "chat_cards", "bw_ranges", "key_words",
-               "face_ranges", "handle", "caption_mode", "sfx", "game_view", "scene_check"}
+               "face_ranges", "handle", "caption_mode", "sfx", "game_view", "scene_check",
+               "framing", "wide_ranges", "content_box"}
 
 
 def next_id(clips: list, kind: str | None) -> str:
@@ -129,9 +130,14 @@ def check_values(fields: dict) -> None:
     """Reject values of clip fields that the render would refuse, while the agent is still writing the clip."""
     if fields.get("game_view") not in (None, "crop", "fit"):
         raise ValueError(f"game_view must be \"crop\" or \"fit\", not {fields['game_view']!r}")
+    if fields.get("framing") not in (None, "stream", "vlog"):
+        raise ValueError(f"framing must be \"stream\" or \"vlog\", not {fields['framing']!r}")
+    box = fields.get("content_box")
+    if box is not None and (len(box) != 4 or min(box[:2]) <= 0):
+        raise ValueError(f"content_box must be [w, h, x, y] on the 2560x1440 canvas, not {box!r}")
 
 
-TIME_RANGES = ("segs", "blur_ranges", "music_ranges", "face_ranges", "bw_ranges")
+TIME_RANGES = ("segs", "blur_ranges", "music_ranges", "face_ranges", "bw_ranges", "wide_ranges")
 
 
 def parse_times(fields: dict) -> dict:
@@ -451,10 +457,13 @@ class Project:
             if "_trabajo" in root.split(os.sep):
                 continue
             for f in files:
-                if f.endswith((".fcpxml", ".xml")):
+                if f.endswith((".fcpxml", ".xml")) and not f.startswith("._"):   # ._ = AppleDouble on exFAT
                     path = os.path.join(root, f)
-                    with open(path, encoding="utf-8") as fh:
-                        text = fh.read()
+                    try:
+                        with open(path, encoding="utf-8") as fh:
+                            text = fh.read()
+                    except (UnicodeDecodeError, OSError):
+                        continue
                     new_text = text
                     for a, b in pairs:
                         new_text = new_text.replace(a, b)

@@ -63,7 +63,12 @@ and are rewritten), so a stream folder can be renamed (`rename_project`) and a m
   window, or the whole cam box centred in card moments), a white line, and the whole 16:9 stream frame at full
   width (1080x608 at y = 1064) over a blurred, darkened copy of itself; in that panel the profile's `cam`,
   `viewer_count` and `chat` boxes are smeared (`cover_boxes`) so the small facecam and viewers' names don't show.
-  For reactions to trailers and shows, where a 9:16 crop loses the content. Other v04-only fields:
+  For reactions to trailers and shows, where a 9:16 crop loses the content.
+  `framing: "vlog"` (clip or creator profile; default `"stream"`) is for videos without a facecam: every frame
+  is `C` (a 9:16 crop of the whole frame, or of `content_box` on the canvas, following the face) except
+  `wide_ranges` (VOD time), shown `W`: the whole 16:9 frame (1080x608, centred) over a blurred, darkened copy.
+  `handle` may name one of the creator profile's `handles` (`style_v04.handle_profile`): its text, colour and
+  icon (a PNG, or `"none"`) replace the default tag for that clip. Other v04-only fields:
   `face_ranges` (VOD ranges in face framing), `chat_cards` (`[["message", a, b], ...]`, drawn, no user names),
   `bw_ranges` (black and white), `key_words` (accent colour). Faces are tracked with YuNet (OpenCV
   `FaceDetectorYN`, model in `~/.streamcut/models/`) at 10 fps and smoothed inside each cut. The face framing

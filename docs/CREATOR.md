@@ -29,6 +29,8 @@ en `~/.streamcut/creator.json` (o en el archivo que indique `$STREAMCUT_CREATOR`
 | `summary_titles` | Resumen v05: número y título al inicio de cada capítulo (el spec puede cambiarlo con `chapter_titles`) | `true` |
 | `caption_mode` | Clips v04: `face` (la palabra en el pecho, siguiendo la cabeza, dentro de la tarjeta o del área de la cara) o `fixed` (posición fija, como v0.4) | `face` |
 | `game_view` | Clips v04: `crop` (recortes 9:16 del juego) o `fit` (el cuadro completo del stream debajo de la cara, para reacciones); cada clip puede cambiarlo | `crop` |
+| `framing` | Clips v04: `stream` (caja de la facecam + juego) o `vlog` (videos sin facecam: vlogs, podcasts con una cámara; recorte 9:16 que sigue la cara en todo el cuadro); cada clip puede cambiarlo | `stream` |
+| `handles` | Otros nombres de canal que un clip puede usar con `"handle": "<clave>"`, p. ej. para un clip que va a otra plataforma: `{"youtube": {"text": "@tucanal", "color": [255, 0, 0], "icon": "~/ruta/logo.png", "border": null}}` (`border`: color del borde, `null` = sin borde; por defecto blanco). `icon`: un PNG tuyo (p. ej. el logo oficial de la plataforma), `"none"` (solo texto) o nada (el globo de siempre) | `{}` |
 | `sfx_dir` | Carpeta con tus efectos de sonido (los clips y el resumen los buscan ahí por las palabras del nombre: `vine boom` → "Vine boom sound effect.mp3") | — |
 | `handle_sfx` / `handle_sfx_vol` | Efecto cuando aparece el gafete del canal (p. ej. `pop`) y su volumen | — / `0.5` |
 | `vods_root` | Carpeta con tus grabaciones (si no, la de los VODs de tus proyectos) | — |

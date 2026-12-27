@@ -220,3 +220,47 @@ def test_game_view_fit_geometry():
     assert box == (v.WO, v.FIT_TOP, 0, 0) and 0 <= fx <= v.WO and 0 <= fy <= v.FIT_TOP
     (_x, sy, _h), sbox = v.face_on_screen("S", 200.0, 120.0, 60.0, 408.0, 297.0, fit=True)
     assert sbox[3] <= sy <= sbox[3] + sbox[1]
+
+
+def test_vlog_framing_modes():
+    from streamcut import style_v04 as v
+    segs = [[10.0, 12.0], [20.0, 22.0]]                     # 2 s + 2 s -> 240 frames
+    modes, contents = v.vlog_modes(240, segs, [[20.5, 21.5]])
+    assert modes[:120] == ["C"] * 120
+    assert modes[150] == "W" and modes[205] == "W" and modes[125] == "C" and modes[215] == "C"
+    assert set(contents) == {(v.SRC_W, v.SRC_H, 0, 0)}
+    assert v.WIDE_Y + v.WIDE_H <= v.HO and v.WIDE_H == round(v.WO * 9 / 16)
+
+
+def test_handle_profile_picks_another_channel(tmp_path):
+    from streamcut import style_v04 as v
+    prof = {"handle": "main", "handle_color": [1, 2, 3],
+            "handles": {"yt": {"text": "@me", "color": [255, 0, 0], "icon": "none"},
+                        "logo": {"text": "@me", "icon": str(tmp_path / "missing.png")}}}
+    same, icon = v.handle_profile(prof, {"handle": True})
+    assert same is prof and icon is None
+    yt, icon = v.handle_profile(prof, {"handle": "yt"})
+    assert yt["handle"] == "@me" and yt["handle_color"] == [255, 0, 0] and icon == "none"
+    _p, icon = v.handle_profile(prof, {"handle": "logo"})
+    assert icon == "none"                                   # a missing icon file falls back to text only
+    with pytest.raises(ValueError):
+        v.handle_profile(prof, {"handle": "nope"})
+
+
+def test_vlog_content_box():
+    from streamcut import style_v04 as v
+    _m, contents = v.vlog_modes(60, [[0.0, 1.0]], [], [2560, 1320, 0, 0])
+    assert contents[0] == (v.SRC_W, 1320 * v.K, 0, 0)
+    x0, y0, w, h = v.c_window(960, 400, contents[0])
+    assert y0 + h <= 1320 * v.K + 1e-6 and abs(w / h - v.WO / v.HO) < 1e-6
+
+
+def test_vlog_fields_through_the_project():
+    from streamcut import project as P
+    cfg = {"clips": []}
+    clip = P.add_clip(cfg, "Vlog", [[0, 5]], 100, **P.parse_times(
+        {"framing": "vlog", "wide_ranges": [["0:00:01", "0:00:02"]], "content_box": [2560, 1320, 0, 0]}))
+    assert clip["wide_ranges"] == [[1.0, 2.0]]
+    for bad in ({"framing": "podcast"}, {"content_box": [10, 10]}):
+        with pytest.raises(ValueError):
+            P.update_clip(cfg, clip["id"], 100, **bad)

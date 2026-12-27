@@ -310,8 +310,9 @@ def add_clip(title: str, segs: list, keep: list[int] | None = None, sub_from: fl
              mode: str | None = None, description: str | None = None, viewer_count: bool | None = None,
              style: str | None = None, face_ranges: list | None = None, chat_cards: list | None = None,
              bw_ranges: list | None = None, key_words: list[str] | None = None,
-             handle: bool | None = None, caption_mode: str | None = None, sfx: list | None = None,
-             game_view: str | None = None, scene_check: bool | None = None) -> dict:
+             handle: bool | str | None = None, caption_mode: str | None = None, sfx: list | None = None,
+             game_view: str | None = None, scene_check: bool | None = None, framing: str | None = None,
+             wide_ranges: list | None = None) -> dict:
     """Add a clip. `segs`: [[start, end], ...] in VOD time, played in this order. `keep`: indices of
     segments not to trim (silent gameplay). `sub_from`: hide subtitles before this VOD time.
     `kind`: "compilado" for a compilation. `blur_ranges`: [[start, end], ...] VOD time to blur the game
@@ -333,6 +334,12 @@ def add_clip(title: str, segs: list, keep: list[int] | None = None, sub_from: fl
     to trailers, shows, anything where cropping the game loses the content; the scene's small facecam, viewer
     counter and chat are smeared in that panel), "crop" the usual crops (default: the creator's `game_view`).
     Not for normal gameplay: the fit panel is small.
+    `handle`: also the name of one of the creator profile's `handles` (another channel name with its own colour
+    and icon, e.g. for a video posted on another platform). `framing`: "vlog" for videos without a facecam (vlogs,
+    one-camera podcasts): a 9:16 crop that follows the face over the whole frame, and `wide_ranges` [[start, end],
+    ...] VOD time shown as the whole 16:9 frame (landscapes, a stage, group shots); use scene_check false with it.
+    With framing "vlog", `content_box` [w, h, x, y] (2560x1440 canvas, set with update_clip) limits the crop, e.g.
+    to leave out captions already burned into the video.
     Returns the clip with its id, plus `scene_warnings` when a segment shows only the camera (a camera-only
     scene: rendered full screen following the face) or no camera (off, frozen, empty box: rendered without the
     card): look at them with preview_range before rendering. `scene_check`: false turns that detection off
@@ -343,7 +350,8 @@ def add_clip(title: str, segs: list, keep: list[int] | None = None, sub_from: fl
             "description": description, "viewer_count": viewer_count, "style": style,
             "face_ranges": face_ranges or None, "chat_cards": chat_cards or None,
             "bw_ranges": bw_ranges or None, "key_words": key_words,
-            "handle": False if handle is False else None, "caption_mode": caption_mode,
+            "handle": handle if handle is False or isinstance(handle, str) else None,
+            "framing": framing, "wide_ranges": wide_ranges or None, "caption_mode": caption_mode,
             "game_view": game_view, "scene_check": False if scene_check is False else None,
             "sfx": sfx or None}
     opts = P.parse_times({**opts, "segs": segs})

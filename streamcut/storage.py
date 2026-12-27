@@ -21,6 +21,7 @@ import os
 import re
 import shutil
 import time
+import unicodedata
 
 from .config import HOME
 from .files import read_json, write_json, write_text
@@ -40,10 +41,11 @@ def ignored(name: str) -> bool:
 
 def files_of(path: str) -> dict:
     """{relative path: (size, mtime)} of every file under `path` (or of the file `path` itself, keyed by its
-    name), without macOS leftovers."""
+    name), without macOS leftovers. Paths are NFC: macOS gives accented names decomposed (NFD) and exFAT/NTFS
+    disks keep them composed, so "Qué" on the Mac and on the archive disk would not match otherwise."""
     if os.path.isfile(path):
         st = os.stat(path)
-        return {os.path.basename(path): (st.st_size, st.st_mtime)}
+        return {nfc(os.path.basename(path)): (st.st_size, st.st_mtime)}
     out = {}
     for root, dirs, files in os.walk(path):
         dirs[:] = [d for d in dirs if not ignored(d)]
@@ -51,8 +53,23 @@ def files_of(path: str) -> dict:
             if not ignored(f):
                 p = os.path.join(root, f)
                 st = os.stat(p)
-                out[os.path.relpath(p, path)] = (st.st_size, st.st_mtime)
+                out[nfc(os.path.relpath(p, path))] = (st.st_size, st.st_mtime)
     return out
+
+
+def nfc(name: str) -> str:
+    return unicodedata.normalize("NFC", name)
+
+
+def on_disk(folder: str, rel: str) -> str:
+    """Path of `rel` (a key of files_of) in `folder`. macOS opens a file by either spelling of its accents; other
+    systems only by the one it was saved with."""
+    path = os.path.join(folder, rel)
+    if not os.path.exists(path):
+        other = os.path.join(folder, unicodedata.normalize("NFD", rel))
+        if os.path.exists(other):
+            return other
+    return path
 
 
 def is_export(rel: str) -> bool:
@@ -122,7 +139,7 @@ def _archived(path: str, prof: dict) -> bool:
 
 
 def _inside(path: str, folder: str) -> bool:
-    path, folder = os.path.abspath(path), os.path.abspath(folder)
+    path, folder = nfc(os.path.abspath(path)), nfc(os.path.abspath(folder))
     return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
 
 
@@ -322,7 +339,7 @@ def copy(src: str, dest: str, progress=None, done: list | None = None) -> int:
     copied = 0
     have = files_of(dest) if os.path.exists(dest) else {}
     for rel, st in files_of(src).items():
-        s = src if os.path.isfile(src) else os.path.join(src, rel)
+        s = src if os.path.isfile(src) else on_disk(src, rel)
         d = dest if os.path.isfile(src) else os.path.join(dest, rel)
         if os.path.isfile(src):
             dst_st = (os.path.getsize(dest), os.path.getmtime(dest)) if os.path.exists(dest) else None
@@ -343,7 +360,7 @@ def check(src: str, dest: str) -> list:
     if os.path.isfile(src):
         if not os.path.exists(dest):
             return [f"missing: {dest}"]
-        b = {os.path.basename(src): (os.path.getsize(dest), os.path.getmtime(dest))}
+        b = {nfc(os.path.basename(src)): (os.path.getsize(dest), os.path.getmtime(dest))}
     else:
         b = files_of(dest) if os.path.exists(dest) else {}
     out = []
@@ -573,7 +590,7 @@ def restore(name: str, prof: dict | None = None, with_vod: bool = True, progress
     total = files_of(src)
     here = files_of(dest) if os.path.isdir(dest) else {}
     newer = [f for f, st in total.items() if f in here and not is_export(f) and here[f][1] > st[1] + MTIME_TOL
-             and not filecmp.cmp(os.path.join(src, f), os.path.join(dest, f), shallow=False)]
+             and not filecmp.cmp(on_disk(src, f), on_disk(dest, f), shallow=False)]
     if newer:
         raise ValueError(f"{dest} has newer files than the archive ({', '.join(sorted(newer)[:3])}"
                          f"{', ...' if len(newer) > 3 else ''}): archive it first, or move that folder away")

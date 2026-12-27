@@ -84,6 +84,8 @@ under the same rules as `chat`. If the box never has a face in the
 whole VOD (wrong OBS profile, a face the detector doesn't see), the check is skipped and says so.
 
 For v04, `add_clip` and `update_clip` accept `caption_mode` (`face` or `fixed`), which overrides the creator profile, and `game_view`: `fit` puts the whole stream frame (16:9) at full width under the face, for reactions to trailers, shows or anything where the whole screen matters; the scene's small facecam, viewer counter and chat (OBS profile boxes) are smeared in that panel. `crop` (default, or the creator profile's `game_view`) uses the usual crops. `null` in `update_clip` removes the field.
+
+Videos without a facecam (vlogs, one-camera podcasts): `framing: "vlog"` puts the whole clip in framing `C` (a 9:16 crop of the whole frame that follows the face) and `wide_ranges` (VOD time) shows those stretches as the whole 16:9 frame, centred over a blurred copy (landscapes, a stage, group shots). `content_box` `[w, h, x, y]` (2560x1440 canvas) limits the crop, e.g. to leave out captions already burned into the video. Use an OBS profile whose camera is the whole frame (`detect_layout(cam=[2560, 1440, 0, 0])`) and `scene_check: false`. `handle` also takes the name of one of the profile's `handles` (another channel name with its colour and icon).
 In a summary spec, `chat_blur_ranges` takes pairs of VOD seconds and blurs the OBS chat box during those ranges. `blur_chat: true` covers the entire summary. `chapter_titles` overrides the creator's title setting for v05.
 
 ## Example session
