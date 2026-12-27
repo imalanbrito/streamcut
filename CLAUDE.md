@@ -18,7 +18,7 @@ Motor open-source que convierte VODs largos de stream (OBS) en:
 donde el usuario da instrucciones y un agente edita → **skill** con el criterio editorial.
 Hoy el modo es *streamer*; después vendrán vlog, podcast y tutorial (ver `docs/ROADMAP.md` §6).
 
-## Estado actual (léelo) — actualizado 2026-12-13
+## Estado actual (léelo) — actualizado 2026-12-27
 
 - **Revisión general** (2026-12-27, detalle en `CHANGELOG.md`): archivos de estado atómicos y con candado (`files.py`;
   clips con `Project.edit_clips()`, project.json con `update_meta()`), rutas con comas/apóstrofos (`media.write_concat`,
@@ -26,6 +26,9 @@ Hoy el modo es *streamer*; después vendrán vlog, podcast y tutorial (ver `docs
   `STREAMCUT_HOME` y guía de forks en `CONTRIBUTING.md`. Los renders salen bit a bit iguales a los de la v0.7 (VOD
   sintético: clásico, v04, cámara, resumen clásico y v05). Probada con el VOD del día 15 desde el disco externo
   (Whisper interrumpido y reanudado, 3 clips v04 y resumen v05 por MCP).
+- **0.8.0** (2026-12-27): une la revisión general con lo que estaba sin commit en la otra copia del repo
+  (`~/Desktop/VSCODE/streamcut`): `framing: "vlog"`, `wide_ranges`, `content_box`, `handles`, y acentos NFC/NFD y
+  archivos `._*` al archivar en exFAT.
 - **v0.7 hecha** (2026-12-13, sección "v0.7" abajo, notas "Hecho" en cada mejora): pausas que `verify` rechazaba,
   cambios de escena (`scenes.py`), almacenamiento y archivo (`storage.py`), aviso de perfil de OBS equivocado
   (`profile.check_fit`, `set_layout`) y la vista completa `game_view: "fit"`. Falta: copiar diciembre al disco externo

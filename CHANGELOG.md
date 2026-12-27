@@ -6,7 +6,16 @@ Todos los cambios importantes. Las versiones siguen las etapas de [docs/ROADMAP.
 
 ## [Sin publicar]
 
+## [0.8.0] — 2026-12-27
+
+Reúne todo lo hecho desde la 0.4.0 (etapas v0.4.1 a v0.7), los videos sin facecam y una revisión general del código.
+
 ### Agregado
+- **Videos sin facecam** (vlogs, podcasts con una cámara): `framing: "vlog"` por clip o en el perfil de creador hace un
+  recorte 9:16 que sigue la cara en todo el cuadro; `wide_ranges` muestra el 16:9 completo en esos tramos y
+  `content_box` limita el recorte (p. ej. para dejar fuera subtítulos ya quemados).
+- **Varios nombres de canal** (`handles` en el perfil): un clip elige el suyo con `"handle": "<clave>"`, con su color,
+  borde e ícono, para publicarlo en otra plataforma.
 - **Vista completa en los clips v04** (`game_view: "fit"` por clip o en el perfil de creador): la cara arriba y el
   cuadro completo del stream 16:9 a todo lo ancho, para reacciones a tráileres y shows; en ese panel se difuminan
   la cámara chica de la escena, el contador y el chat.
@@ -58,6 +67,8 @@ Todos los cambios importantes. Las versiones siguen las etapas de [docs/ROADMAP.
   creador (antes siempre español).
 - Un proyecto hecho aquí con un VOD que solo está en el disco de archivo ya no cuenta ese VOD como copia local: sin
   `vods_root` en el perfil, `archive --delete` podía borrar el original del disco.
+- Archivar en un disco exFAT o NTFS: los nombres con acentos ya no se dan por faltantes, y los archivos `._*` de macOS
+  ya no interrumpen la reescritura de los proyectos editables.
 - `fix_words` ya no reporta como cambiadas dos palabras que empiezan en el mismo instante.
 - `restore` se niega a sobrescribir trabajo local más nuevo que el archivo, y `archive --delete` no borra un stream
   que cambió mientras se copiaba.
@@ -153,3 +164,4 @@ Motor inicial: transcripción, momentos candidatos, clips verticales, plan / ren
 exportación a FCPXML.
 
 [0.4.0]: https://github.com/imalanbrito/streamcut/releases/tag/v0.4.0
+[0.8.0]: https://github.com/imalanbrito/streamcut/releases/tag/v0.8.0
