@@ -74,7 +74,7 @@ def tool(fn):
     def wrapper(*args, **kwargs):
         try:
             return fn(*args, **kwargs)
-        except (ValueError, KeyError, FileNotFoundError) as e:
+        except (ValueError, KeyError, FileNotFoundError, RuntimeError) as e:
             raise ToolError(str(e.args[0]) if isinstance(e, KeyError) and e.args else str(e)) from None
     return mcp.tool()(wrapper)
 
@@ -208,10 +208,11 @@ def detect_layout(src: str, name: str, candidate: int = 1, cam: list[int] | None
 # ------------------------------------------------------------------------------- transcript
 
 @tool
-def transcribe(model: str = "small", language: str = "es", force: bool = False) -> dict:
+def transcribe(model: str = "small", language: str | None = None, force: bool = False) -> dict:
     """Start transcribing the microphone track (background job, ~10 min for a 3 h VOD on a Mac).
     An interrupted transcription (app restarted) resumes where it stopped; a complete one is not
-    repeated unless force=true. `model` is a faster-whisper size or a local model folder. Progress:
+    repeated unless force=true. `language`: Whisper code ("en", "es"...), only to override the creator
+    profile's (detected automatically if it has none). `model` is a faster-whisper size or a local model folder. Progress:
     job_status."""
     p = _project()
     jid = _jobs.start("transcribe", p.transcribe, model, language, force, log_dir=p.work, label=_label("transcription"))
@@ -287,10 +288,6 @@ def preview_range(start: float | str, end: float | str, n: int = 6) -> list:
 
 # ------------------------------------------------------------------------------- clips
 
-def _seg_list(segs) -> list:
-    return [[P.to_seconds(a), P.to_seconds(b)] for a, b in segs]
-
-
 @tool
 def list_clips() -> list:
     """Clips of the project: id, title, output file name, estimated duration, rendered or not."""
@@ -341,20 +338,18 @@ def add_clip(title: str, segs: list, keep: list[int] | None = None, sub_from: fl
     card): look at them with preview_range before rendering. `scene_check`: false turns that detection off
     for this clip (when a warning is wrong)."""
     p = _project()
-    cfg = p.clips()
-    opts = {"keep": keep, "sub_from": P.to_seconds(sub_from) if sub_from is not None else None, "kind": kind,
-            "blur_ranges": _seg_list(blur_ranges) if blur_ranges else None,
-            "music_ranges": _seg_list(music_ranges) if music_ranges else None, "mode": mode,
+    opts = {"keep": keep, "sub_from": sub_from, "kind": kind, "blur_ranges": blur_ranges or None,
+            "music_ranges": music_ranges or None, "mode": mode,
             "description": description, "viewer_count": viewer_count, "style": style,
-            "face_ranges": _seg_list(face_ranges) if face_ranges else None,
-            "chat_cards": [[str(t), P.to_seconds(a), P.to_seconds(b)] for t, a, b in chat_cards] if chat_cards else None,
-            "bw_ranges": _seg_list(bw_ranges) if bw_ranges else None, "key_words": key_words,
+            "face_ranges": face_ranges or None, "chat_cards": chat_cards or None,
+            "bw_ranges": bw_ranges or None, "key_words": key_words,
             "handle": False if handle is False else None, "caption_mode": caption_mode,
             "game_view": game_view, "scene_check": False if scene_check is False else None,
-            "sfx": [{"t": P.to_seconds(e["t"]), "name": str(e["name"]), "vol": float(e.get("vol", 0.4)),
-                     **({"trim": float(e["trim"])} if e.get("trim") else {})} for e in sfx] if sfx else None}
-    clip = P.add_clip(cfg, title, _seg_list(segs), p.vod_duration(), **opts)
-    p.save_clips(cfg)
+            "sfx": sfx or None}
+    opts = P.parse_times({**opts, "segs": segs})
+    dur = p.vod_duration()
+    with p.edit_clips() as cfg:
+        clip = P.add_clip(cfg, title, opts.pop("segs"), dur, **opts)
     return _with_scene_warnings(p, clip)
 
 
@@ -373,16 +368,9 @@ def update_clip(clip_id: str, changes: dict) -> dict:
     add_clip takes. A null value removes an optional field (e.g. {"game_view": null}: back to the creator's
     default). Changing `segs` returns `scene_warnings` like add_clip."""
     p = _project()
-    cfg = p.clips()
-    if "segs" in changes and changes["segs"]:
-        changes["segs"] = _seg_list(changes["segs"])
-    if changes.get("chat_cards"):
-        changes["chat_cards"] = [[str(t), P.to_seconds(a), P.to_seconds(b)] for t, a, b in changes["chat_cards"]]
-    for k in ("blur_ranges", "music_ranges", "face_ranges", "bw_ranges"):
-        if changes.get(k):
-            changes[k] = _seg_list(changes[k])
-    clip = P.update_clip(cfg, clip_id, p.vod_duration(), **changes)
-    p.save_clips(cfg)
+    changes, dur = P.parse_times(changes), p.vod_duration()
+    with p.edit_clips() as cfg:
+        clip = P.update_clip(cfg, clip_id, dur, **changes)
     return _with_scene_warnings(p, clip) if "segs" in changes else clip
 
 
@@ -390,9 +378,8 @@ def update_clip(clip_id: str, changes: dict) -> dict:
 def remove_clip(clip_id: str) -> dict:
     """Delete a clip from the project (an already rendered video file is left on disk)."""
     p = _project()
-    cfg = p.clips()
-    c = P.remove_clip(cfg, clip_id)
-    p.save_clips(cfg)
+    with p.edit_clips() as cfg:
+        c = P.remove_clip(cfg, clip_id)
     return {"removed": c["id"], "title": c.get("title")}
 
 
@@ -402,7 +389,6 @@ def render_clip(clip_id: str) -> dict:
     result includes the verification (A/V durations, silences, decode errors); a clip is only
     finished if ok is true."""
     p = _project()
-    P.find_clip(p.clips(), clip_id)
     p.words()
     title = P.find_clip(p.clips(), clip_id).get("title") or clip_id
     return {"job_id": _jobs.start(f"render_{clip_id}", p.render, clip_id, log_dir=p.work, label=f"{_label('render')}: {title}")}

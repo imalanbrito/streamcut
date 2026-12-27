@@ -6,12 +6,15 @@ the same OBS scene. Boxes use ffmpeg crop order: (w, h, x, y).
 """
 from __future__ import annotations
 
-import json
 import os
 from dataclasses import dataclass, field, asdict
 
+from .files import read_json
+
 CANVAS_W, CANVAS_H = 2560, 1440
-PROFILES_DIR = os.path.expanduser("~/.streamcut/profiles")     # `streamcut profile` saves here
+# profiles, models and the creator profile live here; $STREAMCUT_HOME moves it (a fork, a second setup, tests)
+HOME = os.path.abspath(os.path.expanduser(os.environ.get("STREAMCUT_HOME") or "~/.streamcut"))
+PROFILES_DIR = os.path.join(HOME, "profiles")                  # `streamcut profile` saves here
 
 
 def resolve_layout(path_or_name: str | None) -> str | None:
@@ -55,7 +58,7 @@ class Layout:
     def load(cls, path: str | None) -> "Layout":
         if not path:
             return cls()
-        data = json.load(open(resolve_layout(path)))
+        data = read_json(resolve_layout(path))
         known = {k: (tuple(v) if isinstance(v, list) else v) for k, v in data.items() if k in cls.__annotations__}
         extra = {k: v for k, v in data.items() if k not in cls.__annotations__}
         return cls(**known, extra=extra)

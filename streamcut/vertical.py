@@ -15,7 +15,6 @@ pieces are concatenated. Cutting many segments in one ffmpeg graph drifts audio 
 """
 from __future__ import annotations
 
-import json
 import os
 import re
 import shutil
@@ -29,7 +28,8 @@ from .censor import blur_filter, force_split, output_ranges, pad_box, piece_wind
 from .config import CANVAS_H, CANVAS_W, Layout
 from .analyze import mix_quiet, refine_long_words
 from .faces import crop_x
-from .media import ffmpeg, filter_script_args, wav_levels
+from .files import read_json, replacing, write_text
+from .media import ffmpeg, filter_path, filter_script_args, wav_levels, write_concat
 from .subtitles import vertical_ass
 from .timeline import FPS, map_time, n_frames, quantize, split_frames, tighten
 from .verify import record as record_verify, verify
@@ -212,7 +212,7 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out: str, layou
             e = map_time(w["e"], segs)
             wout.append({"w": w["w"], "s": s, "e": e if (e is not None and e > s) else s + 0.3})
         ass = os.path.join(tmp, "subs.ass")
-        open(ass, "w").write(vertical_ass(wout, layout.font, 1764 if cam_mode else CAM_H))
+        write_text(ass, vertical_ass(wout, layout.font, 1764 if cam_mode else CAM_H))
 
         has_mic = bool(mic_wav) and os.path.exists(mic_wav)
         if not clip.get("layout") and not has_mic and style == "classic":
@@ -238,7 +238,7 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out: str, layou
             # timestamps reset, then cut by frame count: exact frames whatever the seek point
             nf = n_frames(b - a)
             d = f"{nf / FPS:.6f}"
-            vf = f"setpts=PTS-STARTPTS,scale=2560:1440:flags=lanczos,"
+            vf = "setpts=PTS-STARTPTS,scale=2560:1440:flags=lanczos,"
             if cam_mode:
                 x = crop_x(faces or {}, a, b, layout.cam_crop_w, clip.get("cam_x", 800))
                 vf += f"crop={layout.cam_crop_w}:1440:{x}:0,"
@@ -251,8 +251,8 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out: str, layou
             ffmpeg("-ss", f"{a:.6f}", "-t", d, "-i", src, "-map", "0:v:0", *audio,
                    "-vf", vf, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12",
                    "-c:a", "pcm_s16le", "-t", d, f)
-            lst.append(f"file '{f}'")
-        open(os.path.join(tmp, "list.txt"), "w").write("\n".join(lst) + "\n")
+            lst.append(f)
+        pieces_list = write_concat(os.path.join(tmp, "list.txt"), lst)
 
         if style == "v04":                # card/face framing, word captions: composed frame by frame
             from . import style_v04
@@ -264,7 +264,7 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out: str, layou
                 sc = scenes.analyze(src, clip["segs"], layout, work)
                 for w in ([sc["skipped"]] if sc.get("skipped") else []) + scenes.segment_warnings(clip["segs"], sc["spans"]):
                     print(f"warning: clip {clip.get('id')}: {w}", file=sys.stderr)
-            return style_v04.render(os.path.join(tmp, "list.txt"), segs, wout, clip, layout, prof, mic_blocks,
+            return style_v04.render(pieces_list, segs, wout, clip, layout, prof, mic_blocks,
                                     out, tmp, sc)
 
         # stage 2: layout, subtitles, loudness
@@ -272,7 +272,7 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out: str, layou
         # irregular ones made the 60 fps output repeat a frame -> video one frame longer than the audio)
         fc = f"[0:v]setpts=N/({FPS}*TB)[vc];[0:a]asetpts=PTS-STARTPTS[ac];"
         audio = (f"[ac]{loudnorm()},afade=t=out:st={max(dur - 0.25, 0):.3f}:d=0.25,{exact_length(dur)}[aout]")
-        tail = f"trim=end_frame={n_frames(dur)},setpts=PTS-STARTPTS,ass={ass},format=yuv420p[vout];"
+        tail = f"trim=end_frame={n_frames(dur)},setpts=PTS-STARTPTS,ass={filter_path(ass)},format=yuv420p[vout];"
         if cam_mode:
             fc += ("[vc]split=2[ca][cb];[ca]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
                    "boxblur=40:4,eq=brightness=-0.12[bg];[cb]scale=1080:1296:flags=lanczos[fg];"
@@ -304,11 +304,12 @@ def render_clip(src: str, clip: dict, words: list, mic_wav: str, out: str, layou
                 fc += "[LV];" + branch + compose
             fc += "," + tail + audio
         script = os.path.join(tmp, "graph.txt")
-        open(script, "w").write(fc)
-        ffmpeg("-f", "concat", "-safe", "0", "-i", os.path.join(tmp, "list.txt"), *filter_script_args(script),
-               "-map", "[vout]", "-map", "[aout]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-               "-profile:v", "high", "-r", "60", "-g", "120", "-c:a", "aac", "-b:a", "192k",
-               "-movflags", "+faststart", out)
+        write_text(script, fc)
+        with replacing(out) as part:
+            ffmpeg("-f", "concat", "-safe", "0", "-i", pieces_list, *filter_script_args(script),
+                   "-map", "[vout]", "-map", "[aout]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+                   "-profile:v", "high", "-r", "60", "-g", "120", "-c:a", "aac", "-b:a", "192k",
+                   "-movflags", "+faststart", part)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return out
@@ -321,8 +322,7 @@ def write_description(clip: dict, video: str) -> str | None:
     if not text:
         return None
     path = os.path.splitext(video)[0] + ".txt"
-    with open(path, "w") as f:
-        f.write(text + "\n")
+    write_text(path, text + "\n")
     return path
 
 
@@ -344,13 +344,13 @@ def render_all(clips_json: str, out_dir: str, layout: Layout, only: list | None 
     files to `out_dir/_trabajo/` (removed after each clip). Every render is verified; if any
     fails, SystemExit is raised after the batch with the list of problems."""
     from .project import PATH_KEYS, absolute
-    cfg = json.load(open(clips_json))
+    cfg = read_json(clips_json)
     base = os.path.dirname(os.path.abspath(clips_json))
     for k in PATH_KEYS:                        # paths may be relative to the clips.json folder
         if cfg.get(k):
             cfg[k] = absolute(cfg[k], base)
-    words = json.load(open(cfg["words"]))
-    faces = json.load(open(cfg["faces"])) if cfg.get("faces") and os.path.exists(cfg["faces"]) else {}
+    words = read_json(cfg["words"])
+    faces = read_json(cfg["faces"]) if cfg.get("faces") and os.path.exists(cfg["faces"]) else {}
     faces = {float(k): v for k, v in faces.items()}
     names = output_names(cfg["clips"])
     work = os.path.join(out_dir, "_trabajo")
@@ -386,8 +386,8 @@ def concat_clips(files: list, out: str) -> str:
         fc += (f"[{i}:v]setsar=1,fps=60,setpts=PTS-STARTPTS[v{i}];[{i}:a]aresample=48000,"
                f"aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a{i}];")
     fc += "".join(f"[v{i}][a{i}]" for i in range(len(files))) + f"concat=n={len(files)}:v=1:a=1[v][a]"
-    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-    ffmpeg(*args, "-filter_complex", fc, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast",
-           "-crf", "20", "-profile:v", "high", "-r", "60", "-g", "120", "-c:a", "aac", "-b:a", "192k",
-           "-movflags", "+faststart", out)
+    with replacing(out) as tmp:
+        ffmpeg(*args, "-filter_complex", fc, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast",
+               "-crf", "20", "-profile:v", "high", "-r", "60", "-g", "120", "-c:a", "aac", "-b:a", "192k",
+               "-movflags", "+faststart", tmp)
     return out

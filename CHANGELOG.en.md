@@ -29,6 +29,7 @@ All notable changes. Versions follow the milestones in [docs/ROADMAP.md](docs/RO
   (`chat_cards`); a title per chapter; the viewer counter per chapter (`"viewer_count": true`); black and white
   (`bw_ranges`). No text stickers. Every item is composed before the transitions. The editable projects mark
   it with markers.
+- `STREAMCUT_HOME` moves the `~/.streamcut` folder, and a guide to forking in `CONTRIBUTING.en.md`.
 - OBS profile: `summary_card`, the box of the summary's camera card.
 
 ### Changed
@@ -42,6 +43,26 @@ All notable changes. Versions follow the milestones in [docs/ROADMAP.md](docs/RO
   stayed silent and the clip or the summary failed verification. Now, outside `keep` segments, every pause of
   0.45 s or more is checked against the VOD's mix and cut if nothing sounds there. `streamcut summary plan`
   takes `--src` (the VOD) to do this in the summary too.
+- **Clips that got lost** when the agent called several tools at once (12 simultaneous `add_clip` calls left one).
+  Same for `verify.json`, `jobs.json`, `scenes.json` and `project.json`. The same job can no longer be started
+  twice at once.
+- Renders that failed in folders with apostrophes, commas, brackets, colons or semicolons in the name.
+- A failed render no longer destroys the previous video, and its temporary files are removed in the summary too.
+- `creator.json` or `corrections.json` with a syntax error were overwritten on save: now you are told.
+- `transcribe` over MCP used Spanish whatever the profile's language.
+- A transcription interrupted twice after correcting words lost blocks; an interrupted microphone extraction
+  passed for complete.
+- `update_clip` did not accept `h:mm:ss` in `sfx` or `sub_from`.
+- Invalid FCPXML with quotes in a title or spaces in a sound effect's name; captions carry the creator's language
+  (always Spanish before).
+- A project made here from a VOD that is only on the archive disk no longer counts that VOD as a local copy: without
+  `vods_root` in the profile, `archive --delete` could delete the original on the disk.
+- `fix_words` no longer reports a change for two words that start at the same instant.
+- `restore` refuses to overwrite local work newer than the archive, and `archive --delete` does not delete a stream
+  that changed while it was being copied.
+- ffmpeg errors say what failed, not just the exit code.
+- Web page: a clip updated while it was playing no longer stays stale, two streams no longer mix when switching
+  quickly, and it only answers to `127.0.0.1` / `localhost`.
 
 ## [0.4.0] — 2026-12-04
 

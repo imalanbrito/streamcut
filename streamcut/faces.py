@@ -14,11 +14,12 @@ import urllib.request
 
 import numpy as np
 
+from .config import HOME
 from .media import ffmpeg
 
 MODEL_NAME = "face_detection_yunet_2023mar.onnx"
 MODEL_URL = ("https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/" + MODEL_NAME)
-MODELS_DIR = os.path.expanduser("~/.streamcut/models")
+MODELS_DIR = os.path.join(HOME, "models")
 
 
 def model_path(download: bool = True) -> str:

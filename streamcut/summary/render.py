@@ -9,8 +9,6 @@ copy. Lessons learned and baked in here:
 """
 from __future__ import annotations
 
-import glob
-import json
 import os
 import shutil
 import sys
@@ -19,7 +17,8 @@ from ..audio import exact_length, loudnorm, piece_audio
 from ..timeline import FPS, n_frames
 from ..censor import blur_filter, intersect, pad_box, piece_windows, subtract
 from ..config import CANVAS_W, Layout
-from ..media import duration, ffmpeg, filter_script_args
+from ..files import read_json, replacing, write_text
+from ..media import duration, ffmpeg, filter_path, filter_script_args, write_concat
 from ..verify import verify
 
 
@@ -52,7 +51,8 @@ def chat_blur_filter(layout: Layout, strength: str, width: int = 1920, windows=N
 def cut(plan: dict, src: str, work: str, cid: str, layout: Layout, assets: str = ".") -> None:
     c = next(x for x in plan["chapters"] if x["id"] == cid)
     d = os.path.join(work, f"ch{cid}")
-    os.makedirs(d, exist_ok=True)
+    shutil.rmtree(d, ignore_errors=True)        # pieces of an interrupted render (maybe in another style)
+    os.makedirs(d)
     LEAD = plan["LEAD"]
     blur = plan.get("blur", [])
     chat_blur = chat_blur_filter(layout, layout.blur_summary) if plan.get("blur_chat") else ""
@@ -90,7 +90,7 @@ def cut(plan: dict, src: str, work: str, cid: str, layout: Layout, assets: str =
                           f"{loudnorm('s16', lra=None)},{exact_length(d_ins)}",
                    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "14", "-c:a", "pcm_s16le",
                    "-t", f"{d_ins:.6f}", f)
-            lst.append(f"file '{f}'")
+            lst.append(f)
         else:
             for j, (a, b) in enumerate(it["segs"]):
                 f = os.path.join(d, f"i{i:02d}_{j:03d}.mkv")
@@ -119,7 +119,7 @@ def cut(plan: dict, src: str, work: str, cid: str, layout: Layout, assets: str =
                        *audio_args(a, b, af), "-vf", vf,
                        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "14",
                        "-c:a", "pcm_s16le", "-t", pd, f)
-                lst.append(f"file '{f}'")
+                lst.append(f)
             if it["lead"]:
                 a0 = it["segs"][0][0]
                 l0 = max(a0 - LEAD, 0)
@@ -127,14 +127,14 @@ def cut(plan: dict, src: str, work: str, cid: str, layout: Layout, assets: str =
                        *audio_args(l0, l0 + LEAD, "aformat=sample_fmts=s16:sample_rates=48000:channel_layouts=stereo",
                                    first=False, last=False),
                        "-c:a", "pcm_s16le", "-t", f"{LEAD:.3f}", os.path.join(d, f"i{i:02d}_lead.wav"))
-        open(os.path.join(d, f"i{i:02d}.txt"), "w").write("\n".join(lst) + "\n")
+        write_concat(os.path.join(d, f"i{i:02d}.txt"), lst)
 
 
 def encode(plan: dict, work: str, cid: str, layout: Layout, assets: str) -> str:
     c = next(x for x in plan["chapters"] if x["id"] == cid)
     d = os.path.join(work, f"ch{cid}")
     T, LEAD, dur = plan["T"], plan["LEAD"], c["dur"]
-    open(os.path.join(d, "subs.ass"), "w").write(c["ass"])
+    write_text(os.path.join(d, "subs.ass"), c["ass"])
     inputs, fc, n_in, lens = [], [], 0, []
     for i, it in enumerate(c["items"]):
         lst = os.path.join(d, f"i{i:02d}.txt")
@@ -184,7 +184,7 @@ def encode(plan: dict, work: str, cid: str, layout: Layout, assets: str) -> str:
         vcur = "vcam"
     post = [f"trim=end_frame={n_frames(dur)}", "setpts=PTS-STARTPTS"]
     if plan.get("style") != "v05":                                # v05 draws its words in style_v05
-        post.append(f"ass={os.path.join(d, 'subs.ass')}")
+        post.append(f"ass={filter_path(os.path.join(d, 'subs.ass'))}")
     if c["dip_in"]:
         post.append("fade=t=in:st=0:d=0.3")
     if c["dip_out"]:
@@ -210,11 +210,12 @@ def encode(plan: dict, work: str, cid: str, layout: Layout, assets: str) -> str:
         afx += f",afade=t=out:st={dur - 0.2:.3f}:d=0.2"
     fc.append("".join(mix) + afx + f",{exact_length(dur)}[aout]")
     graph = os.path.join(d, "graph.txt")
-    open(graph, "w").write(";\n".join(fc))
+    write_text(graph, ";\n".join(fc))
     out = os.path.join(work, f"chapter_{cid}.mp4")
-    ffmpeg(*inputs, *filter_script_args(graph), "-map", "[vout]", "-map", "[aout]",
-           "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-profile:v", "high", "-r", "60", "-g", "120",
-           "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", out)
+    with replacing(out) as tmp:
+        ffmpeg(*inputs, *filter_script_args(graph), "-map", "[vout]", "-map", "[aout]",
+               "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-profile:v", "high", "-r", "60", "-g", "120",
+               "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", tmp)
     shutil.rmtree(d, ignore_errors=True)
     return out
 
@@ -252,7 +253,7 @@ def join(plan: dict, work: str, out: str) -> str:
 
 def join_files(paths: list, frames: list, list_path: str, out: str) -> str:
     """Concatenate videos of `frames` whole frames each (see join)."""
-    open(list_path, "w").write("".join(f"file '{p}'\n" for p in paths))
+    write_concat(list_path, paths)
     args = ["-f", "concat", "-safe", "0", "-i", list_path]
     fc = []
     for k, (p, nf) in enumerate(zip(paths, frames)):
@@ -262,24 +263,31 @@ def join_files(paths: list, frames: list, list_path: str, out: str) -> str:
     total = sum(frames) / FPS
     fc.append("".join(f"[a{k}]" for k in range(len(paths))) +
               f"concat=n={len(paths)}:v=0:a=1,{exact_length(total)}[aout]")
-    ffmpeg(*args, "-filter_complex", ";".join(fc), "-map", "0:v:0", "-map", "[aout]", "-c:v", "copy",
-           "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", out)
+    with replacing(out) as tmp:
+        ffmpeg(*args, "-filter_complex", ";".join(fc), "-map", "0:v:0", "-map", "[aout]", "-c:v", "copy",
+               "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", tmp)
     return out
 
 
 def render(plan_path: str, src: str, work: str, out: str, layout: Layout, assets: str,
            chapters: list | None = None, check: bool = True) -> str:
-    plan = json.load(open(plan_path))
+    plan = read_json(plan_path)
+    unknown = set(chapters or []) - {c["id"] for c in plan["chapters"]}
+    if unknown:
+        raise ValueError(f"no chapter {sorted(unknown)} in the plan (have: {[c['id'] for c in plan['chapters']]})")
     os.makedirs(work, exist_ok=True)
     rendered = []
     for c in plan["chapters"]:
         if chapters and c["id"] not in chapters:
             continue
-        cut(plan, src, work, c["id"], layout, assets)
-        if plan.get("style") == "v05":
-            from .style_v05 import compose_chapter
-            compose_chapter(plan, work, c["id"], layout)
-        path = encode(plan, work, c["id"], layout, assets)
+        try:
+            cut(plan, src, work, c["id"], layout, assets)
+            if plan.get("style") == "v05":
+                from .style_v05 import compose_chapter
+                compose_chapter(plan, work, c["id"], layout)
+            path = encode(plan, work, c["id"], layout, assets)
+        finally:                                  # near-lossless pieces: GBs, also when something fails
+            shutil.rmtree(os.path.join(work, f"ch{c['id']}"), ignore_errors=True)
         rendered.append((path, music_silences(plan, c["id"])))
         print(f"chapter {c['id']}: video {duration(path, 'v:0'):.2f}s / audio {duration(path, 'a:0'):.2f}s "
               f"(planned {c['dur']:.2f}s)")

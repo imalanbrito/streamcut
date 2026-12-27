@@ -51,7 +51,7 @@ claude mcp add streamcut --env PATH="/opt/homebrew/opt/ffmpeg-full/bin:/opt/home
 | `open_project(out_dir, src?, layout?)` | Open or create the project of one stream. `out_dir` is the stream's output folder; working files go to `out_dir/_trabajo`. A new project (or a new profile) is checked against the VOD (~5 s): if the OBS profile's facecam box does not match that recording's scene, it returns `layout_warning` with a saved profile that does. |
 | `set_layout(name)` | Switch the project's OBS profile (saved name or JSON path) without editing files, and check it against the VOD; clips already rendered do not change. |
 | `project_status()` | VOD, transcript, clips (estimated duration, rendered or not), running jobs. |
-| `transcribe(model?, language?, force?)` | Background job: mic track → `words.json` (~10 min for 3 h). Resumes an interrupted run; skips a complete one unless `force`. |
+| `transcribe(model?, language?, force?)` | Background job: mic track → `words.json` (~10 min for 3 h). Resumes an interrupted run; skips a complete one unless `force`. Without `language` it uses the creator profile's. |
 | `job_status(job_id?)` | State of a job: running / done / failed, result or error. |
 | `candidates(top?)` | Loudest reactions with the transcript around them. |
 | `search_transcript(query)` | Where a word or phrase is said (accent/case-insensitive). |
@@ -60,15 +60,15 @@ claude mcp add streamcut --env PATH="/opt/homebrew/opt/ffmpeg-full/bin:/opt/home
 | `preview_range(start, end, n?)` | n stills of a range tiled into one image; a text warning if the range (≤ 10 min) has a camera-only scene or the camera off. |
 | `list_clips()` / `get_clip(id)` | Clips of the project / one clip with its transcript. |
 | `add_clip(title, segs, ...)` / `update_clip(id, changes)` / `remove_clip(id)` | Edit `clips.json`. `add_clip` (and `update_clip` when `segs` change) returns `scene_warnings` per segment; `list_clips` shows them too. |
-| `render_clip(id)` | Background job: render `NN - Title.mp4` and verify it. |
+| `render_clip(id)` | Background job: render `NN - Title.mp4` and verify it. If that clip is already rendering it says so instead of starting again. |
 | `fix_words(map?, patches?, delete?, insert?)` | Correct the transcript (kept in `_trabajo/corrections.json`, re-applied to the original every time). |
 | `rename_project(new_name)` / `relink_vod(src)` | Rename the stream folder / point to a moved VOD (paths inside the project are relative). |
 | `plan_summary(spec, assets?)` | Plan the horizontal summary; returns chapters, durations and warnings. |
 | `render_summary(chapters?)` | Background job: render the summary (or some chapters) and verify it. |
 | `export_project(format)` | Editable summary: `fcpxml` (Final Cut Pro) or `xmeml` (Premiere Pro / DaVinci Resolve). |
 | `storage_status()` | Free space, what each stream takes (by month, and whether it is already archived) and the archive disk; warns under `storage_warn_gb`. |
-| `archive_streams(month?, names?, dry_run?, delete_source?)` | Copy finished streams (folder + VOD) to `archive_root/<month>/…` and check every file (size and count). By default it only says what it would do; with `dry_run: false` it is a job with progress, resumable. `delete_source` deletes the local copies only if everything matches (never your tools). |
-| `restore_stream(name, with_vod?)` | Bring an archived stream (and its VOD) back to edit or re-render it. |
+| `archive_streams(month?, names?, dry_run?, delete_source?)` | Copy finished streams (folder + VOD) to `archive_root/<month>/…` and check every file (size and count). By default it only says what it would do; with `dry_run: false` it is a job with progress, resumable. `delete_source` deletes the local copies only if everything matches and nothing changed while copying (never your tools). |
+| `restore_stream(name, with_vod?)` | Bring an archived stream (and its VOD) back to edit or re-render it. Refuses if files here are newer than in the archive. |
 
 Times are VOD seconds or `"h:mm:ss"`. Long operations return a `job_id`; poll `job_status`.
 The server instructions carry the workflow and the editorial criteria for clips.

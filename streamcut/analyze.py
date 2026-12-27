@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import functools
-import json
 import os
+import wave
 
 import numpy as np
 
+from .files import read_json
 from .media import levels_db, read_track, read_wav
 
 
@@ -32,7 +33,7 @@ def candidates(mic_wav: str, words_json: str | None = None, top: int = 25, min_s
             picks.append(int(i))
         if len(picks) >= top:
             break
-    words = json.load(open(words_json)) if words_json else []
+    words = read_json(words_json) if words_json else []
     out = []
     for i in sorted(picks):
         t = i * step
@@ -67,8 +68,6 @@ def refine_long_words(words: list, mic_wav: str | None, max_len: float = 1.2, st
     `tighten` can't cut there and the clip keeps a silence. Words longer than `max_len` are shrunk to the
     longest stretch of voice the mic track has inside them (+`pad`). Only words in `ranges` (VOD time),
     if given. Without a mic track the words are returned as they are."""
-    import os
-    import wave
     if not mic_wav or not os.path.exists(mic_wav):
         return words
     w = wave.open(mic_wav)

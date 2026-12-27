@@ -42,6 +42,9 @@ streamcut creator                                  # muéstralo (y lo que todav�
 streamcut creator --set language=es "folder_pattern={date} {theme}" 'hashtags=["#shorts"]'
 ```
 
+`STREAMCUT_HOME=/otra/carpeta` cambia dónde vive todo lo de `~/.streamcut/` (perfil de creador, perfiles de OBS,
+modelos); `STREAMCUT_CREATOR=/ruta/perfil.json` cambia solo el perfil de creador.
+
 Con el servidor MCP lo hace el agente: `creator_profile()` le dice qué falta, te lo pregunta en un
 mensaje y guarda las respuestas con `save_creator_profile`. Ejemplos:
 `examples/creators/streamer-es.json`, `examples/creators/streamer-en.json`.

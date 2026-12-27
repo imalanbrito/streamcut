@@ -11,12 +11,15 @@ Examples: examples/creators/*.json.
 from __future__ import annotations
 
 import copy
-import json
 import os
 import re
+import sys
 import time
 
-PATH = os.path.expanduser("~/.streamcut/creator.json")
+from .config import HOME
+from .files import lock, read_user_json, write_json
+
+PATH = os.path.join(HOME, "creator.json")
 
 DEFAULTS: dict = {
     "name": "",
@@ -70,8 +73,9 @@ def load(p: str | None = None) -> dict:
     """The creator profile merged over the defaults (defaults alone if there is none)."""
     out = copy.deepcopy(DEFAULTS)
     try:
-        data = json.load(open(p or path()))
-    except (OSError, ValueError):
+        data = read_user_json(p or path())
+    except (OSError, ValueError) as e:
+        print(f"warning: creator profile ignored, using the defaults: {e}", file=sys.stderr)
         data = {}
     out.update({k: v for k, v in data.items() if not k.startswith("_")})
     out["_exists"] = bool(data)
@@ -81,16 +85,11 @@ def load(p: str | None = None) -> dict:
 def save(fields: dict, p: str | None = None) -> dict:
     """Merge `fields` into the creator profile file and return the result."""
     p = p or path()
-    try:
-        data = json.load(open(p))
-    except (OSError, ValueError):
-        data = {}
     unknown = set(fields) - set(DEFAULTS)
     if unknown:
         raise ValueError(f"unknown creator fields: {sorted(unknown)} (known: {sorted(DEFAULTS)})")
-    data.update(fields)
-    os.makedirs(os.path.dirname(os.path.abspath(p)), exist_ok=True)
-    json.dump(data, open(p, "w"), ensure_ascii=False, indent=1)
+    with lock(p):
+        write_json(p, {**read_user_json(p), **fields})
     return load(p)
 
 

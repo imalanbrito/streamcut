@@ -20,6 +20,12 @@ Hoy el modo es *streamer*; después vendrán vlog, podcast y tutorial (ver `docs
 
 ## Estado actual (léelo) — actualizado 2026-12-13
 
+- **Revisión general** (2026-12-27, detalle en `CHANGELOG.md`): archivos de estado atómicos y con candado (`files.py`;
+  clips con `Project.edit_clips()`, project.json con `update_meta()`), rutas con comas/apóstrofos (`media.write_concat`,
+  `media.filter_path`), renders que no pisan el anterior si fallan (`files.replacing`), CLI con una función por comando,
+  `STREAMCUT_HOME` y guía de forks en `CONTRIBUTING.md`. Los renders salen bit a bit iguales a los de la v0.7 (VOD
+  sintético: clásico, v04, cámara, resumen clásico y v05). Probada con el VOD del día 15 desde el disco externo
+  (Whisper interrumpido y reanudado, 3 clips v04 y resumen v05 por MCP).
 - **v0.7 hecha** (2026-12-13, sección "v0.7" abajo, notas "Hecho" en cada mejora): pausas que `verify` rechazaba,
   cambios de escena (`scenes.py`), almacenamiento y archivo (`storage.py`), aviso de perfil de OBS equivocado
   (`profile.check_fit`, `set_layout`) y la vista completa `game_view: "fit"`. Falta: copiar diciembre al disco externo
@@ -564,7 +570,7 @@ humano o de Claude escribiendo el clips JSON), MCP, GUI.
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[faces,dev,mcp]"      # faces = OpenCV (YuNet, cualquier versión ≥4.8) + Pillow; mcp = servidor MCP
-pytest -q                              # tests (rápidos, sin media)
+pytest -q -n auto                      # tests (~40 s, sin media); ruff check . = errores reales
 streamcut doctor                       # revisa ffmpeg (libass, libx264) y la fuente
 streamcut --help                       # CLI: transcribe | candidates | fix | faces | clips | verify | concat | profile | doctor | mcp | ui | summary plan/render/export
 ```

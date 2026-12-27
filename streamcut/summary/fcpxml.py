@@ -8,12 +8,13 @@
 """
 from __future__ import annotations
 
-import json
 import os
+import re
 import subprocess
 from urllib.parse import quote
 from xml.sax.saxutils import escape
 
+from ..files import read_json, replacing, write_text
 from ..media import duration, ffmpeg
 from . import timeline_model
 
@@ -30,6 +31,16 @@ def _ft(n):
 
 def _url(p):
     return "file://" + quote(os.path.abspath(p))
+
+
+def _attr(text) -> str:
+    """Text inside a double-quoted attribute (a chapter title may have quotes)."""
+    return escape(str(text), {'"': "&quot;"})
+
+
+def _id(prefix: str, name: str) -> str:
+    """A valid XML id for a sound effect or insert: they are named by people ("vine boom")."""
+    return prefix + re.sub(r"[^A-Za-z0-9_.-]", lambda m: f"_{ord(m.group()):x}_", name)
 
 
 def _probe_video(path):
@@ -53,8 +64,8 @@ def sfx_resolver(assets: str):
 
 
 def load_timeline(plan_path: str, spec_path: str, words_path: str, assets: str) -> timeline_model.Timeline:
-    return timeline_model.build(json.load(open(plan_path)), json.load(open(spec_path)),
-                                json.load(open(words_path)), sfx_resolver(assets), FPS)
+    return timeline_model.build(read_json(plan_path), read_json(spec_path),
+                                read_json(words_path), sfx_resolver(assets), FPS)
 
 
 def extract_mix(src: str, out_dir: str, mix_track: int = 0) -> str:
@@ -62,36 +73,39 @@ def extract_mix(src: str, out_dir: str, mix_track: int = 0) -> str:
     os.makedirs(media, exist_ok=True)
     mix = os.path.join(media, "audio_mix.m4a")
     if not os.path.exists(mix):
-        ffmpeg("-i", src, "-map", f"0:a:{mix_track}", "-c", "copy", mix)
+        with replacing(mix) as tmp:
+            ffmpeg("-i", src, "-map", f"0:a:{mix_track}", "-c", "copy", tmp)
     return mix
 
 
 def export(plan_path: str, spec_path: str, words_path: str, src: str, assets: str, out_path: str,
            mix_track: int = 0, project_name: str = "Summary (editable)", event_name: str = "streamcut") -> str:
-    plan = json.load(open(plan_path))
+    from .. import creator
+    plan = read_json(plan_path)
     tl = load_timeline(plan_path, spec_path, words_path, assets)
     mix = extract_mix(src, os.path.dirname(os.path.abspath(out_path)), mix_track)
     vod_dur = duration(src)
     vw, vh = _probe_video(src)
-    xml = to_fcpxml(tl, src, mix, vod_dur, (vw, vh), plan.get("inserts", {}), assets, project_name, event_name)
-    open(out_path, "w").write(xml)
+    xml = to_fcpxml(tl, src, mix, vod_dur, (vw, vh), plan.get("inserts", {}), assets, project_name, event_name,
+                    creator.load().get("language") or "en")
+    write_text(out_path, xml)
     print(f"FCPXML: {len(tl.pieces)} clips, {len(tl.captions)} captions, {len(tl.titles)} titles, "
           f"{len(tl.transitions)} transitions, {tl.total / FPS:.1f}s -> {out_path}")
     return out_path
 
 
-def _anchor_xml(item, rel: str, n_cap: dict, n_title: dict) -> str:
+def _anchor_xml(item, rel: str, n_cap: dict, n_title: dict, lang: str) -> str:
     """One item hanging from a main-track clip; `rel` is its position in that clip's source time."""
     tm = timeline_model
     if isinstance(item, tm.Caption):
         n = n_cap[id(item)]
-        return (f'<caption lane="1" offset="{rel}" duration="{_ft(item.dur)}" role="iTT?captionFormat=ITT.es">'
+        return (f'<caption lane="1" offset="{rel}" duration="{_ft(item.dur)}" role="iTT?captionFormat=ITT.{lang}">'
                 f'<text placement="top"><text-style ref="cs{n}">{escape(item.text)}</text-style></text>'
                 f'<text-style-def id="cs{n}"><text-style font=".AppleSystemUIFont" fontSize="13" '
                 f'fontFace="Regular" fontColor="1 1 1 1" backgroundColor="0 0 0 1"/></text-style-def></caption>')
     if isinstance(item, tm.Sfx):
-        return (f'<asset-clip ref="sfx_{item.name}" lane="{-(item.lane + 1)}" offset="{rel}" '
-                f'name="SFX {escape(item.name)}" start="0s" duration="{_ft(item.dur)}" audioRole="effects">'
+        return (f'<asset-clip ref="{_id("sfx_", item.name)}" lane="{-(item.lane + 1)}" offset="{rel}" '
+                f'name="SFX {_attr(item.name)}" start="0s" duration="{_ft(item.dur)}" audioRole="effects">'
                 f'<adjust-volume amount="{item.db:.1f}dB"/></asset-clip>')
     if isinstance(item, tm.Title):
         n = n_title[id(item)]
@@ -99,18 +113,19 @@ def _anchor_xml(item, rel: str, n_cap: dict, n_title: dict) -> str:
                  'strokeColor="0 0 0 1" strokeWidth="-8" alignment="center"') if item.style == "sticker" else \
                 ('font="Poppins" fontSize="64" fontFace="Bold Italic" fontColor="1 1 1 1" bold="1" italic="1" '
                  'strokeColor="0 0 0 1" strokeWidth="-4" alignment="center"')
-        return (f'<title ref="basic_title" lane="2" offset="{rel}" name="{escape(item.text)}" start="3600s" '
+        return (f'<title ref="basic_title" lane="2" offset="{rel}" name="{_attr(item.text)}" start="3600s" '
                 f'duration="{_ft(item.dur)}"><text><text-style ref="tt{n}">{escape(item.text)}</text-style>'
                 f'</text><text-style-def id="tt{n}"><text-style {style}/></text-style-def></title>')
     if item.kind == "chapter":
-        return f'<chapter-marker start="{rel}" duration="1/60s" value="{escape(item.text)}" posterOffset="0s"/>'
+        return f'<chapter-marker start="{rel}" duration="1/60s" value="{_attr(item.text)}" posterOffset="0s"/>'
     if item.kind == "note":
-        return f'<marker start="{rel}" duration="1/60s" value="{escape(item.text)}"/>'
-    return f'<marker start="{rel}" duration="{_ft(item.dur)}" value="{escape(item.text)}" completed="0"/>'
+        return f'<marker start="{rel}" duration="1/60s" value="{_attr(item.text)}"/>'
+    return f'<marker start="{rel}" duration="{_ft(item.dur)}" value="{_attr(item.text)}" completed="0"/>'
 
 
 def to_fcpxml(tl, src: str, mix: str, vod_dur: float, vod_size: tuple, inserts: dict, assets: str,
-              project_name: str, event_name: str) -> str:
+              project_name: str, event_name: str, lang: str = "en") -> str:
+    """`lang`: language of the captions (their iTT role)."""
     vw, vh = vod_size
     n_cap = {id(c): i + 1 for i, c in enumerate(tl.captions)}
     n_title = {id(t): i + 1 for i, t in enumerate(tl.titles)}
@@ -118,13 +133,13 @@ def to_fcpxml(tl, src: str, mix: str, vod_dur: float, vod_size: tuple, inserts: 
     for item in tl.anchored():
         p = tl.piece_at(item.offset)
         if p is not None:
-            anch[id(p)].append(_anchor_xml(item, _ft(p.src_in + (item.offset - p.offset)), n_cap, n_title))
+            anch[id(p)].append(_anchor_xml(item, _ft(p.src_in + (item.offset - p.offset)), n_cap, n_title, lang))
 
     res = [
         '<format id="r1" name="FFVideoFormat1080p60" frameDuration="1/60s" width="1920" height="1080" '
         'colorSpace="1-1-1 (Rec. 709)"/>',
         f'<format id="r_vod" frameDuration="1/60s" width="{vw}" height="{vh}" colorSpace="1-1-1 (Rec. 709)"/>',
-        f'<asset id="vod" name="{escape(os.path.basename(src))}" start="0s" duration="{_ft(_fr(vod_dur))}" '
+        f'<asset id="vod" name="{_attr(os.path.basename(src))}" start="0s" duration="{_ft(_fr(vod_dur))}" '
         f'hasVideo="1" format="r_vod" videoSources="1" hasAudio="1" audioSources="1" audioChannels="2" '
         f'audioRate="48000"><media-rep kind="original-media" src="{_url(src)}"/></asset>',
         f'<asset id="mix" name="Audio mix" start="0s" duration="{_ft(_fr(vod_dur))}" hasAudio="1" audioSources="1" '
@@ -136,12 +151,12 @@ def to_fcpxml(tl, src: str, mix: str, vod_dur: float, vod_size: tuple, inserts: 
     for name, ins in inserts.items():
         p = ins["file"] if os.path.isabs(ins["file"]) else os.path.join(assets, ins["file"])
         iw, ih = _probe_video(p)
-        res.append(f'<format id="r_ins_{name}" frameDuration="1/60s" width="{iw}" height="{ih}"/>')
-        res.append(f'<asset id="ins_{name}" name="{escape(name)}" start="0s" duration="{_ft(_fr(duration(p)))}" '
-                   f'hasVideo="1" format="r_ins_{name}" videoSources="1" hasAudio="1" audioSources="1" '
+        res.append(f'<format id="{_id("r_ins_", name)}" frameDuration="1/60s" width="{iw}" height="{ih}"/>')
+        res.append(f'<asset id="{_id("ins_", name)}" name="{_attr(name)}" start="0s" duration="{_ft(_fr(duration(p)))}" '
+                   f'hasVideo="1" format="{_id("r_ins_", name)}" videoSources="1" hasAudio="1" audioSources="1" '
                    f'audioChannels="2" audioRate="48000"><media-rep kind="original-media" src="{_url(p)}"/></asset>')
     for name, (p, d) in tl.sfx_files.items():
-        res.append(f'<asset id="sfx_{name}" name="{escape(name)}" start="0s" duration="{_ft(max(_fr(d), 1))}" '
+        res.append(f'<asset id="{_id("sfx_", name)}" name="{_attr(name)}" start="0s" duration="{_ft(max(_fr(d), 1))}" '
                    f'hasAudio="1" audioSources="1" audioChannels="2" audioRate="48000">'
                    f'<media-rep kind="original-media" src="{_url(p)}"/></asset>')
 
@@ -160,11 +175,11 @@ def to_fcpxml(tl, src: str, mix: str, vod_dur: float, vod_size: tuple, inserts: 
                          f'name="Audio" start="{_ft(p.src_in)}" duration="{_ft(p.dur)}" role="dialogue"/>'
                          f'{inner}</video>')
         else:
-            spine.append(f'<asset-clip ref="ins_{p.name}" offset="{_ft(p.offset)}" name="{escape(p.name)}" '
+            spine.append(f'<asset-clip ref="{_id("ins_", p.name)}" offset="{_ft(p.offset)}" name="{_attr(p.name)}" '
                          f'start="0s" duration="{_ft(p.dur)}" audioRole="effects">{inner}</asset-clip>')
 
     return ('<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE fcpxml>\n<fcpxml version="1.10">\n<resources>\n'
-            + "\n".join(res) + f'\n</resources>\n<library>\n<event name="{escape(event_name)}">\n'
-            f'<project name="{escape(project_name)}">\n<sequence format="r1" duration="{_ft(tl.total)}" tcStart="0s" '
+            + "\n".join(res) + f'\n</resources>\n<library>\n<event name="{_attr(event_name)}">\n'
+            f'<project name="{_attr(project_name)}">\n<sequence format="r1" duration="{_ft(tl.total)}" tcStart="0s" '
             'tcFormat="NDF" audioLayout="stereo" audioRate="48k">\n<spine>\n' + "\n".join(spine) +
             '\n</spine>\n</sequence>\n</project>\n</event>\n</library>\n</fcpxml>\n')

@@ -81,7 +81,7 @@ def blur_filter(windows, dur: float, keep_box, strength: str) -> str:
         parts, cur = [], "[bc]"
         for i, (w, h, x, y) in enumerate(boxes):
             parts.append(f"[bk{i}]crop={w}:{h}:{x}:{y}[kc{i}]")
-        for i, (w, h, x, y) in enumerate(boxes):
+        for i, (_w, _h, x, y) in enumerate(boxes):
             nxt = "" if i == n - 1 else f"[bs{i}]"
             parts.append(f"{cur}[kc{i}]overlay={x}:{y}{nxt}")
             cur = f"[bs{i}]"

@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from .. import project as P
+from ..files import read_json, write_json
 from ..verify import VERIFY_FILE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -49,17 +50,10 @@ def inside(base: str, path: str) -> bool:
     return path == base or path.startswith(base + os.sep)
 
 
-def _load(path: str, default):
-    try:
-        return json.load(open(path))
-    except (OSError, ValueError):
-        return default
-
-
 def project_card(root: str, path: str) -> dict:
     p = P.Project(path)
     meta = p.meta()
-    cfg = _load(p.clips_path, {"clips": []})
+    cfg = read_json(p.clips_path, {"clips": []})
     jobs = P.read_jobs(p.work)
     from ..vertical import output_names
     names = output_names(cfg["clips"])
@@ -88,9 +82,9 @@ def project_status(root: str, path: str) -> dict:
     p = P.Project(path)
     pid = project_id(root, path)
     meta = p.meta()
-    cfg = _load(p.clips_path, {"clips": []})
+    cfg = read_json(p.clips_path, {"clips": []})
     words = p.words() if os.path.exists(p.words_path) else []
-    ver = _load(os.path.join(p.work, VERIFY_FILE), {})
+    ver = read_json(os.path.join(p.work, VERIFY_FILE), {})
     summary = {c["id"]: c for c in p.clip_summary(cfg)} if cfg["clips"] else {}
     jobs = P.read_jobs(p.work)
     rendering = {j["kind"][len("render_"):] for j in jobs if j["state"] == "running" and j["kind"].startswith("render_")}
@@ -127,16 +121,22 @@ def candidates_cached(path: str, top: int = 40) -> list:
     p = P.Project(path)
     cache = os.path.join(p.work, "candidates.json")
     if os.path.exists(cache) and os.path.exists(p.words_path) and os.path.getmtime(cache) >= os.path.getmtime(p.words_path):
-        return _load(cache, [])
+        return read_json(cache, [])
     if not (os.path.exists(p.mic_wav) and os.path.exists(p.words_path)):
         return []
     from ..analyze import candidates
     res = candidates(p.mic_wav, p.words_path, top)
-    json.dump(res, open(cache, "w"), ensure_ascii=False)
+    write_json(cache, res, indent=None)
     return res
 
 
 # ------------------------------------------------------------------------------- HTTP
+
+def local_host(host: str | None) -> bool:
+    """Is the request addressed to this machine by name? A web site can point its own domain at 127.0.0.1 and
+    have the visitor's browser read the transcripts and clips; its Host header gives it away."""
+    return re.sub(r":\d+$", "", (host or "").lower()) in ("127.0.0.1", "localhost", "[::1]")
+
 
 class Handler(BaseHTTPRequestHandler):
     root = "."
@@ -167,6 +167,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- routes
     def do_GET(self):
+        if not local_host(self.headers.get("Host")):
+            return self._error(403, "open this page at http://127.0.0.1")
         url = urlparse(self.path)
         parts = [unquote(x) for x in url.path.split("/") if x]
         try:

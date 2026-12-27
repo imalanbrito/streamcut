@@ -6,6 +6,8 @@ import json
 import os
 
 from .config import Layout
+from .files import read_json, write_json
+from .media import FFmpegError
 
 
 def _default_layout() -> str | None:
@@ -27,7 +29,9 @@ def _project_name(a) -> str:
     return creator.editable_name(creator.load(), m.group(0) if m else creator.today())
 
 
-def main(argv=None):
+# ------------------------------------------------------------------------------- arguments
+
+def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="streamcut", description="Turn stream recordings into clips and summaries.")
     from . import __version__
     p.add_argument("--version", action="version", version=f"streamcut {__version__}")
@@ -138,174 +142,222 @@ def main(argv=None):
     se.add_argument("--assets", required=True)
     se.add_argument("--out", required=True)
     se.add_argument("--name", default=None, help="project name (default: the creator profile's editable_name)")
+    return p
 
-    a = p.parse_args(argv)
+
+# ------------------------------------------------------------------------------- commands
+# One function per command, (a: parsed arguments, layout: the OBS profile). To add one: its arguments in _parser
+# and its function in COMMANDS.
+
+def _transcribe(a, layout: Layout) -> None:
+    from . import creator
+    from .corrections import fix
+    from .transcribe import transcribe
+    prof = creator.load()
+    corr = read_json(a.corrections) if a.corrections else None
+    print(transcribe(a.src, a.work, layout.audio_mic_track, a.model, a.lang or prof.get("language"), corr,
+                     force=a.force))
+    if prof.get("corrections_map"):
+        fix(a.work, {"map": prof["corrections_map"]})
+
+
+def _candidates(a, layout: Layout) -> None:
+    from .analyze import candidates
+    res = candidates(os.path.join(a.work, "mic.wav"), os.path.join(a.work, "words.json"), a.top)
+    for r in res:
+        t = int(r["t"])
+        print(f"[{t // 3600}:{t % 3600 // 60:02d}:{t % 60:02d}] score {r['score']:5.2f}  {r['text'][:160]}")
+    if a.out:
+        write_json(a.out, res)
+
+
+def _faces(a, layout: Layout) -> None:
+    from .faces import detect
+    cfg = read_json(a.clips_json)
+    segs = [s for c in cfg["clips"] if c.get("mode") == "cam" for s in c["segs"]]
+    write_json(a.out, detect(cfg["src"], segs), indent=None)
+    print("faces ->", a.out)
+
+
+def _clips(a, layout: Layout) -> None:
+    from .vertical import render_all
+    render_all(a.clips_json, a.out, layout, a.only, check=not a.no_verify)
+
+
+def _verify(a, layout: Layout) -> None:
+    from .verify import record, verify
+    reps = [verify(f, check_silence=not a.no_silence) for f in a.files]
+    for r in reps:
+        print(r.summary())
+        d = os.path.dirname(os.path.abspath(r.path))
+        for work in (os.path.join(d, "_trabajo"), os.path.join(os.path.dirname(d), "_trabajo")):
+            if os.path.isdir(work):                  # file inside a stream folder: remember the result
+                record(work, r)
+                break
+    if any(not r.ok for r in reps):
+        raise SystemExit(f"verification FAILED for {sum(not r.ok for r in reps)} file(s)")
+
+
+def _concat(a, layout: Layout) -> None:
+    from .vertical import concat_clips
+    from .verify import verify
+    r = verify(concat_clips(a.files, a.out))
+    print(r.summary())
+    if not r.ok:
+        raise SystemExit("verification FAILED")
+
+
+def _storage(a, layout: Layout) -> None:
+    from . import storage
+    st = storage.status()
+    print(f"{st['clips_root']}: {st['free_gb']} GB free of {st['total_gb']} GB ({st['used_pct']} % used); "
+          f"streams {st['streams_gb']} GB")
+    for m in st["by_month"]:
+        print(f"  {m['month']}: {m['streams']} streams, {m['gb']} GB")
+    for s_ in st["streams"]:
+        arch = f"  [archived: {s_['archived']}]" if "archived" in s_ else ""
+        print(f"    {s_['name']}  {s_['gb']} GB{arch}")
+    a_ = st["archive"]
+    print(f"archive: {a_['root'] or '(no archive_root in the creator profile)'}"
+          + (f" — {a_['free_gb']} GB free" if a_.get("connected") else " — not connected" if a_["root"] else ""))
+    if st.get("warning"):
+        print("warning:", st["warning"])
+
+
+def _archive(a, layout: Layout) -> None:
+    from . import storage
+    last = [0]
+
+    def show(d):
+        if d["pct"] >= last[0] + 5 or d["pct"] == 100:
+            last[0] = d["pct"]
+            print(f"  {d['pct']} % ({d['done_gb']} of {d['total_gb']} GB)", flush=True)
+    r = storage.archive(month=a.month, names=a.names or None, dry_run=not a.go, delete_source=a.delete,
+                        progress=show)
+    for it in r["items"]:
+        print(f"{it['name']} ({it['gb']} GB): {it['archived']} -> {it['dest']}"
+              + (f"\n    VOD -> {it['vod_dest']}" if it.get("vod_dest") else ""))
+        if it.get("warning"):
+            print("    warning:", it["warning"])
+    print(f"to copy: {r['copy_gb']} GB; archive free: {r.get('archive_free_gb', '?')} GB")
+    if r["dry_run"]:
+        print("dry run: nothing copied (use --go)")
+    else:
+        print("OK" if r["ok"] else "PROBLEMS:\n  " + "\n  ".join(r["problems"]))
+        for d in r.get("deleted", []):
+            print("deleted", d)
+        if r.get("not_deleted"):
+            print(r["not_deleted"])
+        if not r["ok"]:
+            raise SystemExit(1)
+
+
+def _restore(a, layout: Layout) -> None:
+    from . import storage
+    r = storage.restore(a.name, with_vod=not a.no_vod)
+    print(("OK " if r["ok"] else "PROBLEMS ") + r["to"] + (f"\n  VOD: {r['vod']}" if r["vod"] else ""))
+    if not r["ok"]:
+        raise SystemExit("\n".join(r["problems"]))
+
+
+def _ui(a, layout: Layout) -> None:
+    from .webui.server import serve
+    serve(a.root, a.port, not a.no_open)
+
+
+def _creator(a, layout: Layout) -> None:
+    from . import creator
+    if a.set:
+        fields = {}
+        for kv in a.set:
+            k, v = kv.split("=", 1)
+            try:
+                fields[k] = json.loads(v)
+            except ValueError:
+                fields[k] = v
+        creator.save(fields)
+    prof = creator.load()
+    print(f"creator profile: {creator.path()}" + ("" if prof["_exists"] else "  (not created yet: defaults)"))
+    print(json.dumps({k: v for k, v in prof.items() if not k.startswith("_")}, ensure_ascii=False, indent=1))
+    miss = creator.missing(prof)
+    if miss:
+        print(f"\nstill to set: {', '.join(miss)}")
+
+
+def _mcp(a, layout: Layout) -> None:
+    from .mcp_server import main as serve
+    serve()
+
+
+def _fix(a, layout: Layout) -> None:
+    from .corrections import fix
+    from .project import to_seconds
+
+    def rng(x):
+        a0, a1 = x.split("-", 1)
+        return [to_seconds(a0), to_seconds(a1)]
+    new = {"map": dict(m.split("=", 1) for m in a.map),
+           "patches": [[to_seconds(p.split(":", 2)[0]), p.split(":", 2)[1], p.split(":", 2)[2]] for p in a.patch],
+           "delete": [rng(d) for d in a.delete],
+           "insert": [rng(i.split(":", 1)[0]) + [i.split(":", 1)[1]] for i in a.insert]}
+    r = fix(a.work, new)
+    print(f"{r['changed']} words changed, {r['words']} words; corrections: {r['corrections']}")
+    for ex in r["examples"]:
+        print(f"  {ex['t']:>9}: {ex['before']!r} -> {ex['after']!r}")
+
+
+def _profile(a, layout: Layout) -> None:
+    from .profile import detect
+    cam = tuple(int(v) for v in a.cam.split(",")) if a.cam else None
+    vc = tuple(int(v) for v in a.viewer_count.split(",")) if a.viewer_count else None
+    r = detect(a.src, a.name, a.candidate, cam, layout if a.layout else None, viewer_count=vc)
+    print(f"facecam (w, h, x, y on 2560x1440): {tuple(r['cam'])}")
+    for c in r["candidates"]:
+        print(f"  candidate {c['n']}: {tuple(c['cam'])}  score {c['score']}")
+    t = r["tracks"]
+    print(f"audio: mix = track {t['mix']}, game = track {t['game']}, mic = track {t['mic']}, empty = {t['empty']}")
+    for note in t["notes"]:
+        print("  " + note)
+    print(f"profile: {r['profile']}\npreview: {r['preview']}  <- check it before using the profile")
+
+
+def _doctor(a, layout: Layout) -> None:
+    from .doctor import main as doctor
+    raise SystemExit(doctor(layout.font))
+
+
+def _summary(a, layout: Layout) -> None:
+    if a.step == "plan":
+        from .summary.plan import build_file
+        build_file(a.spec, a.words, a.out, layout.font, a.assets, src=a.src, mix_track=layout.audio_mix_track,
+                   layout=layout)
+    elif a.step == "render":
+        from .summary.render import render
+        render(a.plan, a.src, a.work, a.out, layout, a.assets, a.chapters, check=not a.no_verify)
+    elif a.step == "fcpxml" or (a.step == "export" and a.format == "fcpxml"):
+        from .summary.fcpxml import export
+        export(a.plan, a.spec, a.words, a.src, a.assets, a.out, layout.audio_mix_track, _project_name(a))
+    elif a.step == "export":
+        from .summary.xmeml import export
+        export(a.plan, a.spec, a.words, a.src, a.assets, a.out, layout.audio_mix_track, _project_name(a))
+
+
+COMMANDS = {
+    "transcribe": _transcribe, "candidates": _candidates, "faces": _faces, "clips": _clips, "verify": _verify,
+    "concat": _concat, "storage": _storage, "archive": _archive, "restore": _restore, "ui": _ui,
+    "creator": _creator, "mcp": _mcp, "fix": _fix, "profile": _profile, "doctor": _doctor,
+    "summary": _summary,
+}
+
+
+def main(argv=None):
+    a = _parser().parse_args(argv)
     if not a.layout and a.cmd != "profile":
         a.layout = _default_layout()
-    layout = Layout.load(a.layout)
-
-    if a.cmd == "transcribe":
-        from . import creator
-        from .corrections import fix
-        from .transcribe import transcribe
-        prof = creator.load()
-        corr = json.load(open(a.corrections)) if a.corrections else None
-        print(transcribe(a.src, a.work, layout.audio_mic_track, a.model, a.lang or prof.get("language"), corr,
-                         force=a.force))
-        if prof.get("corrections_map"):
-            fix(a.work, {"map": prof["corrections_map"]})
-    elif a.cmd == "candidates":
-        from .analyze import candidates
-        res = candidates(os.path.join(a.work, "mic.wav"), os.path.join(a.work, "words.json"), a.top)
-        for r in res:
-            t = int(r["t"])
-            print(f"[{t // 3600}:{t % 3600 // 60:02d}:{t % 60:02d}] score {r['score']:5.2f}  {r['text'][:160]}")
-        if a.out:
-            json.dump(res, open(a.out, "w"), ensure_ascii=False, indent=1)
-    elif a.cmd == "faces":
-        from .faces import detect
-        cfg = json.load(open(a.clips_json))
-        segs = [s for c in cfg["clips"] if c.get("mode") == "cam" for s in c["segs"]]
-        json.dump(detect(cfg["src"], segs), open(a.out, "w"))
-        print("faces ->", a.out)
-    elif a.cmd == "clips":
-        from .vertical import render_all
-        render_all(a.clips_json, a.out, layout, a.only, check=not a.no_verify)
-    elif a.cmd == "verify":
-        from .verify import verify
-        from .verify import record
-        reps = [verify(f, check_silence=not a.no_silence) for f in a.files]
-        for r in reps:
-            print(r.summary())
-            d = os.path.dirname(os.path.abspath(r.path))
-            for work in (os.path.join(d, "_trabajo"), os.path.join(os.path.dirname(d), "_trabajo")):
-                if os.path.isdir(work):                  # file inside a stream folder: remember the result
-                    record(work, r)
-                    break
-        if any(not r.ok for r in reps):
-            raise SystemExit(f"verification FAILED for {sum(not r.ok for r in reps)} file(s)")
-    elif a.cmd == "concat":
-        from .vertical import concat_clips
-        from .verify import verify
-        r = verify(concat_clips(a.files, a.out))
-        print(r.summary())
-        if not r.ok:
-            raise SystemExit("verification FAILED")
-    elif a.cmd == "storage":
-        from . import storage
-        st = storage.status()
-        print(f"{st['clips_root']}: {st['free_gb']} GB free of {st['total_gb']} GB ({st['used_pct']} % used); "
-              f"streams {st['streams_gb']} GB")
-        for m in st["by_month"]:
-            print(f"  {m['month']}: {m['streams']} streams, {m['gb']} GB")
-        for s_ in st["streams"]:
-            arch = f"  [archived: {s_['archived']}]" if "archived" in s_ else ""
-            print(f"    {s_['name']}  {s_['gb']} GB{arch}")
-        a_ = st["archive"]
-        print(f"archive: {a_['root'] or '(no archive_root in the creator profile)'}"
-              + (f" — {a_['free_gb']} GB free" if a_.get("connected") else " — not connected" if a_["root"] else ""))
-        if st.get("warning"):
-            print("warning:", st["warning"])
-    elif a.cmd == "archive":
-        from . import storage
-        last = [0]
-
-        def show(d):
-            if d["pct"] >= last[0] + 5 or d["pct"] == 100:
-                last[0] = d["pct"]
-                print(f"  {d['pct']} % ({d['done_gb']} of {d['total_gb']} GB)", flush=True)
-        r = storage.archive(month=a.month, names=a.names or None, dry_run=not a.go, delete_source=a.delete,
-                            progress=show)
-        for it in r["items"]:
-            print(f"{it['name']} ({it['gb']} GB): {it['archived']} -> {it['dest']}"
-                  + (f"\n    VOD -> {it['vod_dest']}" if it.get("vod_dest") else ""))
-            if it.get("warning"):
-                print("    warning:", it["warning"])
-        print(f"to copy: {r['copy_gb']} GB; archive free: {r.get('archive_free_gb', '?')} GB")
-        if r["dry_run"]:
-            print("dry run: nothing copied (use --go)")
-        else:
-            print("OK" if r["ok"] else "PROBLEMS:\n  " + "\n  ".join(r["problems"]))
-            for d in r.get("deleted", []):
-                print("deleted", d)
-            if r.get("not_deleted"):
-                print(r["not_deleted"])
-            if not r["ok"]:
-                raise SystemExit(1)
-    elif a.cmd == "restore":
-        from . import storage
-        r = storage.restore(a.name, with_vod=not a.no_vod)
-        print(("OK " if r["ok"] else "PROBLEMS ") + r["to"] + (f"\n  VOD: {r['vod']}" if r["vod"] else ""))
-        if not r["ok"]:
-            raise SystemExit("\n".join(r["problems"]))
-    elif a.cmd == "ui":
-        from .webui.server import serve
-        serve(a.root, a.port, not a.no_open)
-    elif a.cmd == "creator":
-        from . import creator
-        if a.set:
-            fields = {}
-            for kv in a.set:
-                k, v = kv.split("=", 1)
-                try:
-                    fields[k] = json.loads(v)
-                except ValueError:
-                    fields[k] = v
-            creator.save(fields)
-        prof = creator.load()
-        print(f"creator profile: {creator.path()}" + ("" if prof["_exists"] else "  (not created yet: defaults)"))
-        print(json.dumps({k: v for k, v in prof.items() if not k.startswith("_")}, ensure_ascii=False, indent=1))
-        miss = creator.missing(prof)
-        if miss:
-            print(f"\nstill to set: {', '.join(miss)}")
-    elif a.cmd == "mcp":
-        from .mcp_server import main as serve
-        serve()
-    elif a.cmd == "fix":
-        from .corrections import fix
-        from .project import to_seconds
-
-        def rng(x):
-            a0, a1 = x.split("-", 1)
-            return [to_seconds(a0), to_seconds(a1)]
-        new = {"map": dict(m.split("=", 1) for m in a.map),
-               "patches": [[to_seconds(p.split(":", 2)[0]), p.split(":", 2)[1], p.split(":", 2)[2]] for p in a.patch],
-               "delete": [rng(d) for d in a.delete],
-               "insert": [rng(i.split(":", 1)[0]) + [i.split(":", 1)[1]] for i in a.insert]}
-        r = fix(a.work, new)
-        print(f"{r['changed']} words changed, {r['words']} words; corrections: {r['corrections']}")
-        for ex in r["examples"]:
-            print(f"  {ex['t']:>9}: {ex['before']!r} -> {ex['after']!r}")
-    elif a.cmd == "profile":
-        from .profile import detect
-        cam = tuple(int(v) for v in a.cam.split(",")) if a.cam else None
-        vc = tuple(int(v) for v in a.viewer_count.split(",")) if a.viewer_count else None
-        r = detect(a.src, a.name, a.candidate, cam, layout if a.layout else None, viewer_count=vc)
-        print(f"facecam (w, h, x, y on 2560x1440): {tuple(r['cam'])}")
-        for c in r["candidates"]:
-            print(f"  candidate {c['n']}: {tuple(c['cam'])}  score {c['score']}")
-        t = r["tracks"]
-        print(f"audio: mix = track {t['mix']}, game = track {t['game']}, mic = track {t['mic']}, empty = {t['empty']}")
-        for note in t["notes"]:
-            print("  " + note)
-        print(f"profile: {r['profile']}\npreview: {r['preview']}  <- check it before using the profile")
-    elif a.cmd == "doctor":
-        from .doctor import main as doctor
-        raise SystemExit(doctor(layout.font))
-    elif a.cmd == "summary":
-        if a.step == "plan":
-            from .summary.plan import build_file
-            build_file(a.spec, a.words, a.out, layout.font, a.assets, src=a.src, mix_track=layout.audio_mix_track,
-                       layout=layout)
-        elif a.step == "render":
-            from .summary.render import render
-            render(a.plan, a.src, a.work, a.out, layout, a.assets, a.chapters, check=not a.no_verify)
-        elif a.step == "fcpxml" or (a.step == "export" and a.format == "fcpxml"):
-            from .summary.fcpxml import export
-            export(a.plan, a.spec, a.words, a.src, a.assets, a.out, layout.audio_mix_track, _project_name(a))
-        elif a.step == "export":
-            from .summary.xmeml import export
-            export(a.plan, a.spec, a.words, a.src, a.assets, a.out, layout.audio_mix_track, _project_name(a))
+    try:
+        COMMANDS[a.cmd](a, Layout.load(a.layout))
+    except (ValueError, FileNotFoundError, FFmpegError) as e:          # bad input, not a bug: no traceback
+        raise SystemExit(f"streamcut {a.cmd}: {e}") from None
 
 
 if __name__ == "__main__":

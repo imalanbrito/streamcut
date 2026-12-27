@@ -29,6 +29,7 @@ Todos los cambios importantes. Las versiones siguen las etapas de [docs/ROADMAP.
   tarjeta; tarjetas de chat (`chat_cards`); título de cada capítulo; contador de espectadores por capítulo
   (`"viewer_count": true`); blanco y negro (`bw_ranges`). Sin stickers de texto. Se compone cada tramo antes
   de las transiciones. Los proyectos editables lo marcan con marcadores.
+- `STREAMCUT_HOME` cambia la carpeta `~/.streamcut`, y una guía para hacer forks en `CONTRIBUTING.md`.
 - Perfil de OBS: `summary_card`, el recuadro de la tarjeta de cámara del resumen.
 
 ### Cambiado
@@ -43,6 +44,26 @@ Todos los cambios importantes. Las versiones siguen las etapas de [docs/ROADMAP.
   palabras quedaba en silencio y el clip o el resumen no pasaban la verificación. Ahora, fuera de los tramos
   `keep`, cada pausa de 0.45 s o más se compara con la mezcla del VOD y se corta si ahí no suena nada.
   `streamcut summary plan` acepta `--src` (el VOD) para hacerlo también en el resumen.
+- **Clips que se perdían** cuando el agente llamaba varias herramientas a la vez (12 `add_clip` simultáneos dejaban
+  uno). Lo mismo con `verify.json`, `jobs.json`, `scenes.json` y `project.json`. Un trabajo ya no se puede lanzar
+  dos veces a la vez.
+- Renders que fallaban en carpetas con apóstrofos, comas, corchetes, dos puntos o punto y coma en el nombre.
+- Un render que falla ya no destruye el video anterior, y sus temporales se borran también en el resumen.
+- `creator.json` o `corrections.json` con un error de sintaxis se sobrescribían al guardar: ahora se avisa.
+- `transcribe` por MCP usaba español aunque el perfil dijera otro idioma.
+- Una transcripción interrumpida dos veces después de corregir palabras perdía bloques; una extracción del
+  micrófono interrumpida se tomaba por completa.
+- `update_clip` no aceptaba `h:mm:ss` en `sfx` ni en `sub_from`.
+- FCPXML inválido con comillas en un título o espacios en el nombre de un efecto; los subtítulos llevan el idioma del
+  creador (antes siempre español).
+- Un proyecto hecho aquí con un VOD que solo está en el disco de archivo ya no cuenta ese VOD como copia local: sin
+  `vods_root` en el perfil, `archive --delete` podía borrar el original del disco.
+- `fix_words` ya no reporta como cambiadas dos palabras que empiezan en el mismo instante.
+- `restore` se niega a sobrescribir trabajo local más nuevo que el archivo, y `archive --delete` no borra un stream
+  que cambió mientras se copiaba.
+- Los errores de ffmpeg dicen qué falló, no solo el código de salida.
+- Página web: un clip que cambia mientras se reproduce ya no se queda viejo, no se mezclan dos
+  streams al cambiar rápido, y solo responde a `127.0.0.1` / `localhost`.
 
 ## [0.4.0] — 2026-12-04
 

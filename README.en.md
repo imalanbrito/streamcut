@@ -124,7 +124,7 @@ streamcut doctor          # should end with "all good"
 ```
 
 Extras: `faces` installs OpenCV + Pillow, needed for face tracking and the v04 style. `mcp` installs
-the server for AI agents. `dev` installs pytest.
+the server for AI agents. `dev` installs pytest and ruff.
 
 ### 2. Tell streamcut who you are (once)
 

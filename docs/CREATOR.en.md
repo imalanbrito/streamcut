@@ -42,6 +42,9 @@ streamcut creator                                  # show it (and what is still 
 streamcut creator --set language=en "folder_pattern={date} {theme}" 'hashtags=["#shorts"]'
 ```
 
+`STREAMCUT_HOME=/another/folder` moves everything in `~/.streamcut/` (creator profile, OBS profiles, models);
+`STREAMCUT_CREATOR=/path/profile.json` moves only the creator profile.
+
 With the MCP server the agent does this itself: `creator_profile()` tells it what is missing, it asks the
 creator in one message and saves the answers with `save_creator_profile`. Examples:
 `examples/creators/streamer-es.json`, `examples/creators/streamer-en.json`.

@@ -52,7 +52,7 @@ claude mcp add streamcut --env PATH="/opt/homebrew/opt/ffmpeg-full/bin:/opt/home
 | `open_project(out_dir, src?, layout?)` | Abre o crea el proyecto de un stream. `out_dir` es la carpeta de salida del stream; los archivos de trabajo van en `out_dir/_trabajo`. Un proyecto nuevo (o un perfil nuevo) se revisa contra el VOD (~5 s): si la caja de la facecam del perfil de OBS no coincide con la escena de esa grabación, devuelve `layout_warning` con el perfil guardado que sí coincide. |
 | `set_layout(name)` | Cambia el perfil de OBS del proyecto (nombre guardado o ruta JSON) sin editar archivos y lo revisa contra el VOD; los clips ya renderizados no cambian. |
 | `project_status()` | VOD, transcripción, clips (duración estimada, renderizado o no), trabajos en curso. |
-| `transcribe(model?, language?, force?)` | Trabajo en segundo plano: pista del micrófono → `words.json` (~10 min para 3 h). Retoma una transcripción interrumpida; no repite una completa salvo con `force`. |
+| `transcribe(model?, language?, force?)` | Trabajo en segundo plano: pista del micrófono → `words.json` (~10 min para 3 h). Retoma una transcripción interrumpida; no repite una completa salvo con `force`. Sin `language` usa el del perfil de creador. |
 | `job_status(job_id?)` | Estado de un trabajo: corriendo / terminado / falló, con el resultado o el error. |
 | `candidates(top?)` | Las reacciones más fuertes con la transcripción alrededor. |
 | `search_transcript(query)` | Dónde se dice una palabra o frase (sin importar acentos ni mayúsculas). |
@@ -61,15 +61,15 @@ claude mcp add streamcut --env PATH="/opt/homebrew/opt/ffmpeg-full/bin:/opt/home
 | `preview_range(start, end, n?)` | n imágenes de un tramo en una sola hoja; si el tramo (≤ 10 min) tiene una escena de solo cámara o la cámara apagada, un aviso en texto. |
 | `list_clips()` / `get_clip(id)` | Clips del proyecto / un clip con su transcripción. |
 | `add_clip(title, segs, ...)` / `update_clip(id, changes)` / `remove_clip(id)` | Editan `clips.json`. `add_clip` (y `update_clip` al cambiar `segs`) devuelve `scene_warnings` por segmento; `list_clips` también los muestra. |
-| `render_clip(id)` | Trabajo en segundo plano: renderiza `NN - Título.mp4` y lo verifica. |
+| `render_clip(id)` | Trabajo en segundo plano: renderiza `NN - Título.mp4` y lo verifica. Si ese clip ya se está renderizando, lo dice en vez de lanzarlo otra vez. |
 | `fix_words(map?, patches?, delete?, insert?)` | Corrige la transcripción (se guarda en `_trabajo/corrections.json` y se vuelve a aplicar sobre el original cada vez). |
 | `rename_project(new_name)` / `relink_vod(src)` | Renombra la carpeta del stream / apunta a un VOD que se movió (las rutas dentro del proyecto son relativas). |
 | `plan_summary(spec, assets?)` | Planea el resumen horizontal; devuelve capítulos, duraciones y avisos. |
 | `render_summary(chapters?)` | Trabajo en segundo plano: renderiza el resumen (o algunos capítulos) y lo verifica. |
 | `export_project(format)` | Resumen editable: `fcpxml` (Final Cut Pro) o `xmeml` (Premiere Pro / DaVinci Resolve). |
 | `storage_status()` | Espacio libre, lo que ocupa cada stream (por mes, y si ya está en el archivo) y el disco de archivo; avisa si queda menos de `storage_warn_gb`. |
-| `archive_streams(month?, names?, dry_run?, delete_source?)` | Copia streams terminados (carpeta + VOD) a `archive_root/<mes>/…` y revisa cada archivo (tamaño y número). Por defecto solo dice qué haría; con `dry_run: false` es un trabajo con progreso, que se puede retomar. `delete_source` borra lo local solo si todo coincide (nunca tus herramientas). |
-| `restore_stream(name, with_vod?)` | Trae de vuelta un stream archivado (y su VOD) para editarlo o volver a renderizar. |
+| `archive_streams(month?, names?, dry_run?, delete_source?)` | Copia streams terminados (carpeta + VOD) a `archive_root/<mes>/…` y revisa cada archivo (tamaño y número). Por defecto solo dice qué haría; con `dry_run: false` es un trabajo con progreso, que se puede retomar. `delete_source` borra lo local solo si todo coincide y nada cambió mientras se copiaba (nunca tus herramientas). |
+| `restore_stream(name, with_vod?)` | Trae de vuelta un stream archivado (y su VOD) para editarlo o volver a renderizar. Se niega si aquí hay archivos más nuevos que en el archivo. |
 
 Los tiempos son segundos del VOD o `"h:mm:ss"`. Las operaciones largas devuelven un `job_id`; consulta
 `job_status`. Las instrucciones del servidor incluyen el flujo de trabajo y el criterio editorial de

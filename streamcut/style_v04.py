@@ -30,6 +30,7 @@ import numpy as np
 from .audio import exact_length, find_sfx, loudnorm, sfx_mix
 from .censor import output_ranges
 from .config import CANVAS_W, Layout
+from .files import replacing
 from .media import ffmpeg
 from .timeline import FPS, n_frames
 
@@ -734,7 +735,8 @@ def render(list_path: str, segs: list, words_out: list, clip: dict, layout: Layo
     lines += more
     lines.append(f"[{lab}]afade=t=out:st={max(dur - 0.25, 0):.3f}:d=0.25,{exact_length(dur)}[aout]")
     audio = ";".join(lines)
-    ffmpeg("-i", video, "-f", "concat", "-safe", "0", "-i", list_path, *fx_inputs, "-filter_complex", audio,
-           "-map", "0:v:0", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
-           "-movflags", "+faststart", out)
+    with replacing(out) as part:
+        ffmpeg("-i", video, "-f", "concat", "-safe", "0", "-i", list_path, *fx_inputs, "-filter_complex", audio,
+               "-map", "0:v:0", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+               "-movflags", "+faststart", part)
     return out
