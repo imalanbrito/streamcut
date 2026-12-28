@@ -42,7 +42,7 @@ filters, libx264 and the font.
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[faces,mcp,dev]"
-pytest -q
+pytest -q -n auto
 streamcut doctor
 ```
 

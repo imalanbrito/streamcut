@@ -13,7 +13,6 @@ can be tested without video.
 """
 from __future__ import annotations
 
-import json
 import os
 import re
 import threading
@@ -21,8 +20,10 @@ import time
 import traceback
 import unicodedata
 import uuid
+from contextlib import contextmanager
 
 from .config import Layout
+from .files import lock, read_json, write_json, write_text
 from .media import duration, ffmpeg
 from .timeline import tighten
 
@@ -112,7 +113,8 @@ def validate_segs(segs, vod_dur: float | None = None) -> list:
 
 CLIP_FIELDS = {"title", "segs", "keep", "sub_from", "mode", "layout", "blur_ranges", "music_ranges", "kind", "n",
                "cam_x", "description", "viewer_count", "style", "chat_cards", "bw_ranges", "key_words",
-               "face_ranges", "handle", "caption_mode", "sfx", "game_view", "scene_check"}
+               "face_ranges", "handle", "caption_mode", "sfx", "game_view", "scene_check",
+               "framing", "wide_ranges", "content_box"}
 
 
 def next_id(clips: list, kind: str | None) -> str:
@@ -128,6 +130,31 @@ def check_values(fields: dict) -> None:
     """Reject values of clip fields that the render would refuse, while the agent is still writing the clip."""
     if fields.get("game_view") not in (None, "crop", "fit"):
         raise ValueError(f"game_view must be \"crop\" or \"fit\", not {fields['game_view']!r}")
+    if fields.get("framing") not in (None, "stream", "vlog"):
+        raise ValueError(f"framing must be \"stream\" or \"vlog\", not {fields['framing']!r}")
+    box = fields.get("content_box")
+    if box is not None and (len(box) != 4 or min(box[:2]) <= 0):
+        raise ValueError(f"content_box must be [w, h, x, y] on the 2560x1440 canvas, not {box!r}")
+
+
+TIME_RANGES = ("segs", "blur_ranges", "music_ranges", "face_ranges", "bw_ranges", "wide_ranges")
+
+
+def parse_times(fields: dict) -> dict:
+    """A copy of clip fields with every VOD time in seconds: the agent may write "1:02:05" anywhere. None stays
+    None (update_clip: remove the field)."""
+    out = dict(fields)
+    for k in TIME_RANGES:
+        if out.get(k):
+            out[k] = [[to_seconds(a), to_seconds(b)] for a, b in out[k]]
+    if out.get("sub_from") is not None:
+        out["sub_from"] = to_seconds(out["sub_from"])
+    if out.get("chat_cards"):
+        out["chat_cards"] = [[str(t), to_seconds(a), to_seconds(b)] for t, a, b in out["chat_cards"]]
+    if out.get("sfx"):
+        out["sfx"] = [{"t": to_seconds(e["t"]), "name": str(e["name"]), "vol": float(e.get("vol", 0.4)),
+                       **({"trim": float(e["trim"])} if e.get("trim") else {})} for e in out["sfx"]]
+    return out
 
 
 def add_clip(cfg: dict, title: str, segs, vod_dur: float | None = None, **opts) -> dict:
@@ -186,11 +213,15 @@ class Jobs:
 
     def start(self, kind: str, fn, *args, log_dir: str | None = None, label: str | None = None,
               progress: bool = False, **kwargs) -> str:
-        """`progress`: `fn` gets a `progress(dict)` callback whose last value shows in the job's status."""
+        """`progress`: `fn` gets a `progress(dict)` callback whose last value shows in the job's status.
+        ValueError if the same job (kind, label, project) is still running: both would write the same files."""
         jid = f"{kind}-{uuid.uuid4().hex[:6]}"
         job = {"id": jid, "kind": kind, "label": label or kind, "state": "running", "started": time.time(),
                "result": None, "error": None, "pid": os.getpid(), "log_dir": log_dir}
         with self._lock:
+            for j in self._jobs.values():
+                if j["state"] == "running" and all(j[k] == job[k] for k in ("kind", "label", "log_dir")):
+                    raise ValueError(f"already running: {j['label']} (job {j['id']}); wait for it with job_status")
             self._jobs[jid] = job
         self._log(job)
         if progress:
@@ -214,8 +245,7 @@ class Jobs:
     def _log(self, job: dict) -> None:
         if not job.get("log_dir"):
             return
-        with self._lock:
-            write_job(job["log_dir"], {k: v for k, v in job.items() if k not in ("log_dir", "trace")})
+        write_job(job["log_dir"], {k: v for k, v in job.items() if k not in ("log_dir", "trace")})
 
     def status(self, jid: str) -> dict:
         if jid not in self._jobs:
@@ -228,7 +258,9 @@ class Jobs:
         return j
 
     def all(self) -> list:
-        return [self.status(j) for j in self._jobs]
+        with self._lock:
+            ids = list(self._jobs)
+        return [self.status(j) for j in ids]
 
 
 JOBS_FILE = "jobs.json"
@@ -237,14 +269,9 @@ JOBS_FILE = "jobs.json"
 def write_job(work: str, job: dict, keep: int = 50) -> None:
     """Insert or replace `job` (by id) in <work>/jobs.json, keeping the latest `keep` jobs."""
     path = os.path.join(work, JOBS_FILE)
-    try:
-        jobs = json.load(open(path))
-    except (OSError, ValueError):
-        jobs = []
-    jobs = [j for j in jobs if j.get("id") != job["id"]] + [job]
-    tmp = path + ".tmp"
-    json.dump(jobs[-keep:], open(tmp, "w"), ensure_ascii=False, indent=1, default=str)
-    os.replace(tmp, path)
+    with lock(path):
+        jobs = [j for j in read_json(path, []) if j.get("id") != job["id"]] + [job]
+        write_json(path, jobs[-keep:], default=str)
 
 
 def pid_alive(pid) -> bool:
@@ -258,10 +285,7 @@ def pid_alive(pid) -> bool:
 def read_jobs(work: str) -> list:
     """Jobs logged in <work>/jobs.json, newest first; a "running" job whose process is gone is
     reported as "interrupted"."""
-    try:
-        jobs = json.load(open(os.path.join(work, JOBS_FILE)))
-    except (OSError, ValueError):
-        return []
+    jobs = read_json(os.path.join(work, JOBS_FILE), [])
     now = time.time()
     for j in jobs:
         if j.get("state") == "running":
@@ -275,7 +299,8 @@ def read_jobs(work: str) -> list:
 def transcribe_progress(work: str) -> dict | None:
     """{"done": s, "total": s, "fraction": 0-1} from progress.txt written by transcribe."""
     try:
-        line = open(os.path.join(work, "progress.txt")).readline()
+        with open(os.path.join(work, "progress.txt"), encoding="utf-8") as f:
+            line = f.readline()
     except OSError:
         return None
     m = re.match(r"(\d+)/(\d+) s", line)
@@ -326,6 +351,8 @@ class Project:
             src = os.path.abspath(os.path.expanduser(src))
             if not os.path.exists(src):
                 raise FileNotFoundError(src)
+            if meta.get("src") and absolute(meta["src"], p.work) != src:
+                meta.pop("duration", None)                                     # another VOD: measure it again
             meta["src"] = relative(src, p.work)
         elif meta.get("src"):
             meta["src"] = relative(absolute(meta["src"], p.work), p.work)      # older projects: absolute
@@ -337,20 +364,27 @@ class Project:
             meta["layout"] = path
         if not meta.get("src"):
             raise ValueError("new project: pass the VOD path (src)")
-        json.dump(meta, open(p.meta_path, "w"), ensure_ascii=False, indent=1)
+        with lock(p.meta_path):
+            write_json(p.meta_path, meta)
         if new and check_layout:
             p.check_layout()
         if not os.path.exists(p.clips_path):
             p.save_clips({"src": p.src, "mic_wav": p.mic_wav, "words": p.words_path, "clips": []})
         else:
-            cfg = p.clips()
-            if src:
-                cfg["src"] = src
-            p.save_clips(cfg)                    # rewrites its paths relative to _trabajo
+            with p.edit_clips() as cfg:          # saving rewrites its paths relative to _trabajo
+                if src:
+                    cfg["src"] = src
         return p
 
     def meta(self) -> dict:
-        return json.load(open(self.meta_path)) if os.path.exists(self.meta_path) else {}
+        return read_json(self.meta_path) if os.path.exists(self.meta_path) else {}
+
+    def update_meta(self, **fields) -> dict:
+        """Set fields of project.json (the only way it is changed: jobs and tools do it at the same time)."""
+        with lock(self.meta_path):
+            meta = {**self.meta(), **fields}
+            write_json(self.meta_path, meta)
+        return meta
 
     @property
     def src(self) -> str:
@@ -371,8 +405,7 @@ class Project:
     def vod_duration(self) -> float:
         meta = self.meta()
         if "duration" not in meta:
-            meta["duration"] = round(duration(self.src), 3)
-            json.dump(meta, open(self.meta_path, "w"), ensure_ascii=False, indent=1)
+            meta = self.update_meta(duration=round(duration(self.src), 3))
         return meta["duration"]
 
     # ---- transcript
@@ -384,14 +417,14 @@ class Project:
         m = os.path.getmtime(self.words_path)
         hit = Project._words_cache.get(self.words_path)
         if hit is None or hit[0] != m:
-            hit = (m, json.load(open(self.words_path)))
+            hit = (m, read_json(self.words_path))
             Project._words_cache[self.words_path] = hit
         return hit[1]
 
     # ---- clips
     def clips(self) -> dict:
         """clips.json with its file paths made absolute (they are stored relative to _trabajo)."""
-        cfg = json.load(open(self.clips_path))
+        cfg = read_json(self.clips_path)
         for k in PATH_KEYS:
             if cfg.get(k):
                 cfg[k] = absolute(cfg[k], self.work)
@@ -402,9 +435,16 @@ class Project:
         for k in PATH_KEYS:
             if cfg.get(k):
                 cfg[k] = relative(absolute(cfg[k], self.work), self.work)
-        tmp = self.clips_path + ".tmp"
-        json.dump(cfg, open(tmp, "w"), ensure_ascii=False, indent=1)
-        os.replace(tmp, self.clips_path)
+        write_json(self.clips_path, cfg)
+
+    @contextmanager
+    def edit_clips(self):
+        """`with p.edit_clips() as cfg:` change the clips and save them. Agents call several tools at once: without
+        the lock, each would save its own copy of the list and only the last clip added would survive."""
+        with lock(self.clips_path):
+            cfg = self.clips()
+            yield cfg
+            self.save_clips(cfg)
 
     # ---- moving things around
     def _rewrite_exports(self, old: str, new: str) -> list:
@@ -417,14 +457,18 @@ class Project:
             if "_trabajo" in root.split(os.sep):
                 continue
             for f in files:
-                if f.endswith((".fcpxml", ".xml")):
+                if f.endswith((".fcpxml", ".xml")) and not f.startswith("._"):   # ._ = AppleDouble on exFAT
                     path = os.path.join(root, f)
-                    text = open(path, encoding="utf-8").read()
+                    try:
+                        with open(path, encoding="utf-8") as fh:
+                            text = fh.read()
+                    except (UnicodeDecodeError, OSError):
+                        continue
                     new_text = text
                     for a, b in pairs:
                         new_text = new_text.replace(a, b)
                     if new_text != text:
-                        open(path, "w", encoding="utf-8").write(new_text)
+                        write_text(path, new_text)
                         changed.append(os.path.relpath(path, self.out))
         return changed
 
@@ -452,12 +496,9 @@ class Project:
         if not os.path.exists(src):
             raise FileNotFoundError(src)
         old = self.src
-        meta = self.meta()
-        meta["src"] = relative(src, self.work)
-        json.dump(meta, open(self.meta_path, "w"), ensure_ascii=False, indent=1)
-        cfg = self.clips()
-        cfg["src"] = src
-        self.save_clips(cfg)
+        self.update_meta(src=relative(src, self.work))
+        with self.edit_clips() as cfg:
+            cfg["src"] = src
         return self._rewrite_exports(old, src)
 
     def clip_summary(self, cfg: dict | None = None) -> list:
@@ -486,9 +527,7 @@ class Project:
             res = check_fit(self.src, self.layout)
         except (RuntimeError, OSError, ValueError):
             return None
-        meta = self.meta()
-        meta["layout_check"] = {**res, "layout": meta.get("layout")}
-        json.dump(meta, open(self.meta_path, "w"), ensure_ascii=False, indent=1)
+        self.update_meta(layout_check={**res, "layout": self.meta().get("layout")})
         return res
 
     def layout_name(self) -> str:
@@ -513,9 +552,7 @@ class Project:
             raise FileNotFoundError(f"no OBS profile {name!r} (saved profiles: ~/.streamcut/profiles; create one "
                                     f"with detect_layout)")
         Layout.load(path)                              # a readable profile
-        meta = self.meta()
-        meta["layout"] = os.path.abspath(path)
-        json.dump(meta, open(self.meta_path, "w"), ensure_ascii=False, indent=1)
+        self.update_meta(layout=os.path.abspath(path))
         return self.check_layout()
 
     # ---- scene changes (camera-only scene, camera off)
@@ -571,7 +608,7 @@ class Project:
                          force=force)
         if prof.get("corrections_map"):
             fix(self.work, {"map": prof["corrections_map"]})
-        return {"words": out, "n_words": len(json.load(open(out)))}
+        return {"words": out, "n_words": len(read_json(out))}
 
     # ---- summary (horizontal supercut)
     @property
@@ -591,9 +628,7 @@ class Project:
         path = os.path.abspath(os.path.expanduser(path))
         if not os.path.isdir(path):
             raise FileNotFoundError(f"assets folder not found: {path}")
-        meta = self.meta()
-        meta["assets"] = relative(path, self.work)
-        json.dump(meta, open(self.meta_path, "w"), ensure_ascii=False, indent=1)
+        self.update_meta(assets=relative(path, self.work))
 
     def stream_date(self) -> str:
         m = re.match(r"(\d{4}-\d{2}-\d{2})", os.path.basename(self.out)) or \
@@ -610,7 +645,7 @@ class Project:
         import contextlib
         import io
         from .summary.plan import build_file
-        json.dump(spec, open(self.spec_path, "w"), ensure_ascii=False, indent=1)
+        write_json(self.spec_path, spec)
         err = io.StringIO()
         with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
             plan = build_file(self.spec_path, self.words_path, self.plan_path, self.layout.font, self.assets,
@@ -623,14 +658,13 @@ class Project:
                 "warnings": [ln.replace("warning: ", "") for ln in err.getvalue().splitlines() if ln.strip()]}
 
     def render_summary(self, chapters: list | None = None) -> dict:
-        from .summary.render import render
+        from .summary.render import music_silences, render
         from .verify import record as record_verify, verify
         if not os.path.exists(self.plan_path):
             raise FileNotFoundError("no summary plan: call plan_summary first")
         work = os.path.join(self.work, "summary")
         render(self.plan_path, self.src, work, self.summary_out, self.layout, self.assets, chapters, check=False)
-        from .summary.render import music_silences
-        plan = json.load(open(self.plan_path))
+        plan = read_json(self.plan_path)
         if chapters:
             targets = [(os.path.join(work, f"chapter_{c}.mp4"), music_silences(plan, c)) for c in chapters]
         else:
@@ -667,7 +701,8 @@ class Project:
         return {"file": out, "summary": log.getvalue().strip()}
 
     def render(self, clip_id: str) -> dict:
-        from .vertical import is_compilation, output_names, render_clip, chronology_problems
+        from .vertical import (chronology_problems, is_compilation, music_silences, output_names, render_clip,
+                               write_description)
         from .verify import record as record_verify, verify
         cfg = self.clips()
         names = dict(zip([c["id"] for c in cfg["clips"]], output_names(cfg["clips"])))
@@ -676,10 +711,9 @@ class Project:
         faces = {}
         fp = os.path.join(self.work, "faces.json")
         if os.path.exists(fp):
-            faces = {float(k): v for k, v in json.load(open(fp)).items()}
+            faces = {float(k): v for k, v in read_json(fp).items()}
         path = render_clip(self.src, clip, self.words(), self.mic_wav, os.path.join(self.out, names[clip_id]),
                            self.layout, faces, self.work)
-        from .vertical import music_silences, write_description
         rep = verify(path, allow_silence=music_silences(clip, self.words(), self.mic_wav, self.src,
                                                         self.layout.audio_mix_track))
         record_verify(self.work, rep)

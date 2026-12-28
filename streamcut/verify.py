@@ -6,10 +6,14 @@
 """
 from __future__ import annotations
 
+import os
 import re
 import subprocess
+import time
 from dataclasses import dataclass, field
 from fractions import Fraction
+
+from .files import lock, read_json, write_json
 
 SILENCE_NOISE = "-45dB"
 SILENCE_MIN = 0.6
@@ -143,17 +147,9 @@ VERIFY_FILE = "verify.json"
 
 def record(work: str, rep: Report) -> None:
     """Remember the last verification of each file in <work>/verify.json (read by the web UI)."""
-    import json
-    import os
-    import time
     path = os.path.join(work, VERIFY_FILE)
-    try:
-        data = json.load(open(path))
-    except (OSError, ValueError):
-        data = {}
     key = os.path.relpath(os.path.abspath(rep.path), os.path.dirname(os.path.abspath(work)))
-    data[key] = {"ok": rep.ok, "video": round(rep.video, 3), "audio": round(rep.audio, 3),
-                                       "problems": rep.problems, "checked": time.time()}
-    tmp = path + ".tmp"
-    json.dump(data, open(tmp, "w"), ensure_ascii=False, indent=1)
-    os.replace(tmp, path)
+    with lock(path):                          # renders finish at the same time in different threads
+        write_json(path, {**read_json(path, {}), key: {
+            "ok": rep.ok, "video": round(rep.video, 3), "audio": round(rep.audio, 3), "problems": rep.problems,
+            "checked": time.time()}})

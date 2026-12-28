@@ -186,9 +186,11 @@ function skeleton() {
 
 async function loadStatus() {
   if (!current) return;
+  const id = current;                    // the user may pick another stream while this one loads
   let st;
-  try { st = await api(`/api/project/${encodeURIComponent(current)}/status`) }
-  catch (e) { $("#main").innerHTML = `<p class="empty">${esc(e.message)}</p>`; return }
+  try { st = await api(`/api/project/${encodeURIComponent(id)}/status`) }
+  catch (e) { if (id !== current) return; $("#main").innerHTML = `<p class="empty">${esc(e.message)}</p>`; return }
+  if (id !== current) return;
   if (!$("#ptitle")) skeleton();
   $("#ptitle").textContent = st.name;
   $("#pparent").textContent = st.parent || "";
@@ -200,7 +202,7 @@ async function loadStatus() {
     <span>${T.transcriptLbl}: ${trText}</span>`;
   renderJobs(st);
   renderClips(st);
-  if (!cands && tr.present) { cands = []; api(`/api/project/${encodeURIComponent(current)}/candidates`).then(c => { cands = c; renderTimeline(st) }).catch(() => {}) }
+  if (!cands && tr.present) { cands = []; api(`/api/project/${encodeURIComponent(current)}/candidates`).then(c => { if (id === current) { cands = c; renderTimeline(st) } }).catch(() => {}) }
   renderTimeline(st);
 }
 
@@ -236,7 +238,6 @@ function renderClips(st) {
     let el = box.querySelector(`[data-id="${CSS.escape(c.id)}"]`);
     const sig = JSON.stringify([c.title, c.mtime, c.verify, c.segs.length, c.duration_estimate, c.blur, c.music, c.description, c.viewer_count, c.rendering]);
     if (el && lastSig[c.id] === sig) return;
-    lastSig[c.id] = sig;
     const real = c.verify ? c.verify.video : null;
     const html = `
       <div class="vid">${c.rendering ? T.rendering : c.url ? `<video controls preload="metadata" src="${c.url}?v=${Math.round(c.mtime)}"></video>` : T.notYetRendered}</div>
@@ -257,8 +258,9 @@ function renderClips(st) {
       </div>`;
     if (!el) { el = document.createElement("article"); el.className = "card clip"; el.dataset.id = c.id; box.appendChild(el) }
     const v = el.querySelector("video");
-    if (v && !v.paused) return;          // never interrupt playback
+    if (v && !v.paused) return;          // never interrupt playback (it updates once paused)
     el.innerHTML = html;
+    lastSig[c.id] = sig;
   });
 }
 

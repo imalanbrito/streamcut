@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "streamcut"
-version = "0.4.0"
+dynamic = ["version"]
 description = "Turn long stream recordings (OBS) into vertical clips, a supercut summary and an editable Final Cut / Premiere / Resolve project, with an AI agent as the editor (MCP server + skill)."
 readme = "README.en.md"
 requires-python = ">=3.10"
@@ -29,13 +29,24 @@ Issues = "https://github.com/imalanbrito/streamcut/issues"
 [project.optional-dependencies]
 faces = ["opencv-python-headless>=4.8", "Pillow>=10"]
 mcp = ["mcp>=2.3,<3"]
-dev = ["pytest"]
+dev = ["pytest", "pytest-xdist", "ruff"]
 
 [project.scripts]
 streamcut = "streamcut.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "streamcut.__version__" }
 
 [tool.setuptools.packages.find]
 include = ["streamcut*"]
 
 [tool.setuptools.package-data]
 streamcut = ["webui/*.html"]
+
+[tool.ruff]
+target-version = "py310"      # also catches syntax that only works in newer versions
+extend-exclude = ["legacy"]
+
+[tool.ruff.lint]
+select = ["E9", "F", "B"]     # real mistakes only, no style rules
+ignore = ["B905", "B023"]     # zip() without strict; closures used inside their own loop turn (summary/plan.py)

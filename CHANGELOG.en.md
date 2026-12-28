@@ -6,7 +6,16 @@ All notable changes. Versions follow the milestones in [docs/ROADMAP.md](docs/RO
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-12-27
+
+Everything since 0.4.0 (stages v0.4.1 to v0.7), videos without a facecam and a general review of the code.
+
 ### Added
+- **Videos without a facecam** (vlogs, one-camera podcasts): `framing: "vlog"` on a clip or in the creator profile makes
+  a 9:16 crop that follows the face over the whole frame; `wide_ranges` shows the whole 16:9 frame in those stretches
+  and `content_box` limits the crop (e.g. to leave out captions already burned in).
+- **Several channel names** (`handles` in the profile): a clip picks one with `"handle": "<key>"`, with its own colour,
+  border and icon, to post it on another platform.
 - **Full view in v04 clips** (`game_view: "fit"` per clip or in the creator profile): the face on top and the whole
   16:9 stream frame at full width, for reactions to trailers and shows; the scene's small facecam, viewer counter
   and chat are smeared in that panel.
@@ -29,6 +38,7 @@ All notable changes. Versions follow the milestones in [docs/ROADMAP.md](docs/RO
   (`chat_cards`); a title per chapter; the viewer counter per chapter (`"viewer_count": true`); black and white
   (`bw_ranges`). No text stickers. Every item is composed before the transitions. The editable projects mark
   it with markers.
+- `STREAMCUT_HOME` moves the `~/.streamcut` folder, and a guide to forking in `CONTRIBUTING.en.md`.
 - OBS profile: `summary_card`, the box of the summary's camera card.
 
 ### Changed
@@ -42,6 +52,28 @@ All notable changes. Versions follow the milestones in [docs/ROADMAP.md](docs/RO
   stayed silent and the clip or the summary failed verification. Now, outside `keep` segments, every pause of
   0.45 s or more is checked against the VOD's mix and cut if nothing sounds there. `streamcut summary plan`
   takes `--src` (the VOD) to do this in the summary too.
+- **Clips that got lost** when the agent called several tools at once (12 simultaneous `add_clip` calls left one).
+  Same for `verify.json`, `jobs.json`, `scenes.json` and `project.json`. The same job can no longer be started
+  twice at once.
+- Renders that failed in folders with apostrophes, commas, brackets, colons or semicolons in the name.
+- A failed render no longer destroys the previous video, and its temporary files are removed in the summary too.
+- `creator.json` or `corrections.json` with a syntax error were overwritten on save: now you are told.
+- `transcribe` over MCP used Spanish whatever the profile's language.
+- A transcription interrupted twice after correcting words lost blocks; an interrupted microphone extraction
+  passed for complete.
+- `update_clip` did not accept `h:mm:ss` in `sfx` or `sub_from`.
+- Invalid FCPXML with quotes in a title or spaces in a sound effect's name; captions carry the creator's language
+  (always Spanish before).
+- A project made here from a VOD that is only on the archive disk no longer counts that VOD as a local copy: without
+  `vods_root` in the profile, `archive --delete` could delete the original on the disk.
+- Archiving to an exFAT or NTFS disk: accented names are no longer reported missing, and macOS `._*` files no longer
+  stop the rewrite of the editable projects.
+- `fix_words` no longer reports a change for two words that start at the same instant.
+- `restore` refuses to overwrite local work newer than the archive, and `archive --delete` does not delete a stream
+  that changed while it was being copied.
+- ffmpeg errors say what failed, not just the exit code.
+- Web page: a clip updated while it was playing no longer stays stale, two streams no longer mix when switching
+  quickly, and it only answers to `127.0.0.1` / `localhost`.
 
 ## [0.4.0] — 2026-12-04
 
@@ -123,3 +155,4 @@ First working version: a stream can be edited end to end with the CLI.
 Initial engine: transcription, candidate moments, vertical clips, summary plan / render, FCPXML export.
 
 [0.4.0]: https://github.com/imalanbrito/streamcut/releases/tag/v0.4.0
+[0.8.0]: https://github.com/imalanbrito/streamcut/releases/tag/v0.8.0

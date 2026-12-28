@@ -18,7 +18,9 @@ import os
 from urllib.parse import quote
 from xml.sax.saxutils import escape
 
+from ..files import read_json, write_text
 from . import timeline_model
+from .fcpxml import _id
 
 TRANSITION = 24          # frames (0.4 s at 60 fps), centred on the cut
 
@@ -116,15 +118,15 @@ def to_xmeml(tl: timeline_model.Timeline, src: str, mix: str, vod_frames: int, v
                             files.ref("file-mix", mix, vod_frames, None, True), fps, audio=True))
         else:
             path, frames, size = inserts[p.name]
-            fref = files.ref(f"file-ins-{p.name}", path, frames, size, True)
+            fref = files.ref(_id("file-ins-", p.name), path, frames, size, True)
             v1.append(_clip(f"v-{i + 1}", p.name, start, end, p.src_in, p.dur, fref, fps))
             a1.append(_clip(f"a-{i + 1}", p.name, p.offset, p.offset + p.dur, p.src_in, p.dur,
-                            f'<file id="file-ins-{p.name}"/>', fps, audio=True))
+                            f'<file id="{_id("file-ins-", p.name)}"/>', fps, audio=True))
 
     v2 = [_text_generator(f"t-{k + 1}", t, fps) for k, t in enumerate(sorted(tl.titles, key=lambda t: t.offset))]
     lanes: dict = {}
     for k, s in enumerate(sorted(tl.sfx, key=lambda s: s.offset)):
-        fref = files.ref(f"file-sfx-{s.name}", s.path, max(int(round(tl.sfx_files[s.name][1] * fps)), 1), None, True)
+        fref = files.ref(_id("file-sfx-", s.name), s.path, max(int(round(tl.sfx_files[s.name][1] * fps)), 1), None, True)
         lanes.setdefault(s.lane, []).append(
             _clip(f"s-{k + 1}", f"SFX {s.name}", s.offset, s.offset + s.dur, 0, s.dur, fref, fps, audio=True,
                   extra=_level(s.db)))
@@ -162,12 +164,10 @@ def to_srt(tl: timeline_model.Timeline) -> str:
 def export(plan_path: str, spec_path: str, words_path: str, src: str, assets: str, out_path: str,
            mix_track: int = 0, project_name: str = "Summary (editable)") -> str:
     """Write `out_path` (.xml, FCP7 xmeml) and the captions next to it (.srt)."""
-    import json
-
     from ..media import duration
     from .fcpxml import _probe_video, extract_mix, load_timeline
 
-    plan = json.load(open(plan_path))
+    plan = read_json(plan_path)
     tl = load_timeline(plan_path, spec_path, words_path, assets)
     mix = extract_mix(src, os.path.dirname(os.path.abspath(out_path)), mix_track)
     inserts = {}
@@ -175,9 +175,9 @@ def export(plan_path: str, spec_path: str, words_path: str, src: str, assets: st
         p = ins["file"] if os.path.isabs(ins["file"]) else os.path.join(assets, ins["file"])
         inserts[name] = (p, int(round(duration(p) * tl.fps)), _probe_video(p))
     xml = to_xmeml(tl, src, mix, int(round(duration(src) * tl.fps)), _probe_video(src), inserts, project_name)
-    open(out_path, "w").write(xml)
+    write_text(out_path, xml)
     srt = os.path.splitext(out_path)[0] + ".srt"
-    open(srt, "w").write(to_srt(tl))
+    write_text(srt, to_srt(tl))
     print(f"xmeml: {len(tl.pieces)} clips, {len(tl.titles)} titles, {len(tl.sfx)} sound effects, "
           f"{len(tl.transitions)} transitions, {tl.total / tl.fps:.1f}s -> {out_path} (+ {os.path.basename(srt)})")
     return out_path

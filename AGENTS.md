@@ -16,7 +16,8 @@ You are using streamcut, not changing it. Read
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[faces,mcp,dev]"
-pytest -q                 # fast, no media needed; ffmpeg-based tests skip without ffmpeg
+pytest -q -n auto         # ~40 s, no media needed; ffmpeg-based tests skip without ffmpeg
+ruff check .              # real mistakes only (CI runs it)
 streamcut doctor
 ```
 
@@ -30,6 +31,10 @@ streamcut doctor
 | `streamcut/summary/` | Supercut: `plan` (EDL), `render`, `timeline_model` → `fcpxml` / `xmeml` |
 | `streamcut/mcp_server.py`, `project.py` | MCP tools; project files under `<stream folder>/_trabajo/` |
 | `streamcut/creator.py`, `config.py` | Creator profile (`~/.streamcut/creator.json`), OBS profile (`Layout`) |
+| `streamcut/cli.py` | One function per command, listed in `COMMANDS` |
+| `streamcut/files.py`, `media.py` | State files (atomic JSON, locks) and ffmpeg (errors, path quoting) |
+| `streamcut/scenes.py`, `faces.py`, `profile.py` | Scene changes, face tracking, OBS scene detection |
+| `streamcut/storage.py` | Free space, archive to another disk, restore |
 | `streamcut/verify.py` | Post-render checks; every render must pass them |
 | `streamcut/webui/` | `streamcut ui`, read-only, standard library only |
 | `skills/streamcut-editor/` | The editorial skill; keep it in sync with the MCP tools |
@@ -43,6 +48,12 @@ streamcut doctor
 - Cut each segment as its own piece; never use several `-ss` in one filtergraph. Keep audio and video
   the same length per piece. Support ffmpeg 4.4–9.x (`media.filter_script_args`, `audio.loudnorm()`).
 - Every render ends with `verify`; a change that breaks A/V sync is a bug even if it looks fine.
+- MCP tools and jobs run in **threads, at the same time**. Read and write state files with `files.read_json` /
+  `write_json`; change clips inside `with p.edit_clips() as cfg:` and project.json with `p.update_meta()`.
+  A file the user may edit by hand is read with `read_user_json` before writing it back.
+- Outputs go through `files.replacing(out)`, so a failed render never destroys the previous one. Paths go into
+  concat lists with `media.write_concat` and into filtergraphs with `media.filter_path`: folders are named by
+  people and have quotes, commas and brackets.
 - **streamcut is for any creator.** Nothing personal (names, folders, games, catchphrases, channel
   numbers, scene names) goes in the package, the skill or the docs: it belongs in the creator
   profile or the OBS profile. `tests/test_generic.py` enforces this.

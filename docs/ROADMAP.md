@@ -94,6 +94,8 @@ Plan: replace the stream-specific `Layout` with a **profile** made of pluggable 
 | Reframe to 9:16 | facecam crop / game crop / split | track the main subject | follow the active speaker | zoom on cursor / changed region | auto |
 | Assembly | supercut with zooms, SFX, J-cuts | day-in-order story, B-roll over talking, music bed | jump cuts + speaker switches | chapters per step | template |
 
+Done so far (0.8.0): `framing: "vlog"` for clips from one camera file (a 9:16 crop following the face, `wide_ranges`).
+
 Work items:
 * `Profile` = sources + signals + reframer + assembly template, loaded from JSON; `stream` becomes a preset.
 * Multi-file input with audio-based sync (cross-correlation), so a vlog can be many phone clips.

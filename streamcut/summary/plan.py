@@ -5,9 +5,11 @@ windows, sound effects and the ASS file (subtitles + stickers). Rendering only e
 """
 from __future__ import annotations
 
-import json
+import os
 import re
+import sys
 
+from ..files import read_json, write_json
 from ..subtitles import YELLOW, WHITE, header, dialogue
 from ..timeline import FPS, chunk, quantize, tighten
 
@@ -26,7 +28,6 @@ def insert_durations(inserts: dict, assets: str | None) -> tuple[dict, list]:
     """Real length of each insert file: the shorter of its video and audio, in whole frames (rounded
     down). Returns ({name: seconds}, [warnings]) — a warning when the spec's `dur` differs by more than
     a frame, or when the file can't be read (then the spec's value is kept)."""
-    import os
     from ..media import duration
     durs, warns = {}, []
     for name, ins in inserts.items():
@@ -60,7 +61,6 @@ def build(spec: dict, words: list, font: str = "Poppins", insert_durs: dict | No
     `quiet`: silent stretches of the mix in VOD time (analyze.mix_quiet); pauses on them are cut.
     `style`: "classic" (karaoke subtitles, stickers, camera pop-ups) or "v05" (camera card, one word at a
     time inside it, chat cards, chapter titles; no stickers); the spec's `style` wins."""
-    import sys
     style = spec.get("style") or style or "classic"
     if style not in STYLES:
         raise ValueError(f"unknown summary style {style!r} ({', '.join(STYLES)})")
@@ -256,9 +256,7 @@ def build_file(spec_path: str, words_path: str, out_path: str, font: str = "Popp
     without it they stay. With `src` and `layout` (the OBS profile) the ranges are also checked for scene
     changes (camera-only scene, camera off; cached in `work`): saved in the plan as `scenes` (style v05 uses
     them) and reported as warnings. The spec's `"scene_check": false` skips it."""
-    import sys
-    spec = json.load(open(spec_path))
-    import os
+    spec = read_json(spec_path)
     from ..analyze import mix_quiet, refine_long_words
     durs, warns = insert_durations(spec.get("inserts", {}), assets)
     mic = mic_wav or os.path.join(os.path.dirname(os.path.abspath(words_path)), "mic.wav")
@@ -269,7 +267,7 @@ def build_file(spec_path: str, words_path: str, out_path: str, font: str = "Popp
     for w in warns:
         print("warning:", w, file=sys.stderr)
     ranges = [r[:2] for ch in spec["chapters"] for r in ch["ranges"] if isinstance(r, list)]
-    words = refine_long_words(json.load(open(words_path)), mic, ranges=ranges or None)
+    words = refine_long_words(read_json(words_path), mic, ranges=ranges or None)
     trimmed = [r[:2] for ch in spec["chapters"] for r in ch["ranges"]
                if isinstance(r, list) and not (len(r) > 2 and r[2] == "keep")]
     quiet = mix_quiet(src, mix_track, trimmed, words, max_gap=spec.get("max_gap", 0.7))
@@ -285,7 +283,7 @@ def build_file(spec_path: str, words_path: str, out_path: str, font: str = "Popp
         for w in ([plan["scenes"]["skipped"]] if plan["scenes"].get("skipped") else []) + \
                 scenes.segment_warnings(segs, plan["scenes"]["spans"], names):
             print("warning:", w, file=sys.stderr)
-    json.dump(plan, open(out_path, "w"), ensure_ascii=False, indent=1)
+    write_json(out_path, plan)
     total = sum(c["dur"] for c in plan["chapters"])
     for c in plan["chapters"]:
         print(f"chapter {c['id']} {c['title']!r}: {c['dur']:.1f}s, {sum(len(i['segs']) for i in c['items'])} cuts")

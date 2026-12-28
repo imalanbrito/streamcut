@@ -7,23 +7,35 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         python: ["3.10", "3.12"]
+        include:
+          - os: macos-latest
+            python: "3.13"
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
           cache: pip
-      - name: ffmpeg
+      - name: ffmpeg (Linux)
+        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y ffmpeg libxml2-utils
+      - name: ffmpeg (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install ffmpeg-full
+          echo "$(brew --prefix ffmpeg-full)/bin" >> "$GITHUB_PATH"
       - name: install
         run: pip install -e ".[faces,mcp,dev]"
+      - name: lint
+        run: ruff check .
       - name: face model (for the v04 render test)
         continue-on-error: true
         run: python -c "from streamcut.faces import model_path; print(model_path())"
       - name: tests
-        run: pytest -q
+        run: pytest -q -n auto

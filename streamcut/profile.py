@@ -13,14 +13,14 @@
 from __future__ import annotations
 
 import itertools
-import json
 import os
 import subprocess
 
 import numpy as np
 
 from .config import CANVAS_H, CANVAS_W, PROFILES_DIR, Layout
-from .media import ffmpeg
+from .files import write_json
+from .media import duration, ffmpeg
 
 SW, SH = 640, 360                 # analysis size
 EDGE = 14                         # grey-level step that counts as an edge
@@ -253,13 +253,8 @@ def classify_tracks(signals: dict, rate: int = 8000) -> dict:
 
 # ------------------------------------------------------------------------------- media
 
-def _duration(src: str) -> float:
-    return float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                                          "-of", "csv=p=0", src]).decode())
-
-
 def sample_frames(src: str, n: int = 30) -> np.ndarray:
-    d = _duration(src)
+    d = duration(src)
     frames = []
     for i in range(n):
         raw = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{d * (i + 0.5) / n:.2f}", "-i", src,
@@ -273,7 +268,7 @@ def sample_frames(src: str, n: int = 30) -> np.ndarray:
 
 
 def sample_tracks(src: str, n: int = 8, seconds: float = 8.0, rate: int = 8000) -> dict:
-    d = _duration(src)
+    d = duration(src)
     count = len(subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries",
                                          "stream=index", "-of", "csv=p=0", src]).decode().split())
     sig = {k: [] for k in range(count)}
@@ -291,7 +286,7 @@ def sample_tracks(src: str, n: int = 8, seconds: float = 8.0, rate: int = 8000) 
 def preview(src: str, layout: Layout, out: str, t: float | None = None) -> str:
     """One JPEG: the stream frame with the facecam box (yellow) and the game crops (violet), next to
     the vertical split (S), punch-in (Z) and full-game (G) views this layout produces."""
-    t = _duration(src) * 0.37 if t is None else t
+    t = duration(src) * 0.37 if t is None else t
     cw, ch, cx, cy = layout.cam
     gw, gh, gx, gy = layout.game_full
     sw, sh, sx, sy = layout.game_split
@@ -339,10 +334,8 @@ def detect(src: str, name: str, candidate: int = 1, cam: tuple | None = None, ba
                        "audio_game_track": tracks["game"] if tracks["game"] is not None else base.audio_game_track,
                        "viewer_count": tuple(int(v) for v in viewer_count) if viewer_count else base.viewer_count})
     path = profile_path(name)
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     data = {**layout.dump(), "_comment": f"Detected from {os.path.basename(src)}. Boxes are (w, h, x, y) on the "
                                          f"2560x1440 canvas. Audio: {'; '.join(tracks['notes'])}"}
-    json.dump({k: list(v) if isinstance(v, tuple) else v for k, v in data.items()}, open(path, "w"),
-              ensure_ascii=False, indent=1)
+    write_json(path, data)
     prev = preview(src, layout, os.path.splitext(path)[0] + ".jpg")
     return {"profile": path, "preview": prev, "cam": list(layout.cam), "candidates": cands, "tracks": tracks}

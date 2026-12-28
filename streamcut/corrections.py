@@ -18,10 +18,11 @@ so applying the same corrections twice gives the same result.
 """
 from __future__ import annotations
 
-import json
 import os
 import re
 import unicodedata
+
+from .files import lock, read_json, read_user_json, write_json
 
 ORIGINAL = "words (sin correcciones).json"
 FILE = "corrections.json"
@@ -111,10 +112,7 @@ def merge(old: dict, new: dict) -> dict:
 
 
 def load(work: str) -> dict:
-    try:
-        return json.load(open(os.path.join(work, FILE)))
-    except (OSError, ValueError):
-        return {}
+    return read_user_json(os.path.join(work, FILE))
 
 
 def original_path(work: str) -> str:
@@ -129,33 +127,29 @@ def fix(work: str, new: dict | None = None) -> dict:
         if not os.path.exists(words_path):
             raise FileNotFoundError("no transcript yet: run transcribe first")
         _copy(words_path, orig)
-    corr = merge(load(work), new or {})
-    _dump(corr, os.path.join(work, FILE))
-    before = json.load(open(orig))
+    with lock(os.path.join(work, FILE)):
+        corr = merge(load(work), new or {})
+        write_json(os.path.join(work, FILE), corr)
+    before = read_json(orig)
     after = apply(before, corr)
-    _dump(after, words_path)
+    write_json(words_path, after, indent=None)
     changed = _diff(before, after)
     return {"words": len(after), "changed": len(changed), "examples": changed[:12],
             "corrections": {k: len(v) for k, v in corr.items()}}
 
 
 def _diff(before: list, after: list) -> list:
-    a = {round(w["s"], 2): w["w"] for w in before}
+    a: dict = {}
+    for w in before:                                    # Whisper can start two words at the same instant
+        a.setdefault(round(w["s"], 2), []).append(w["w"])
     out = []
     for w in after:
-        old = a.get(round(w["s"], 2))
-        if old != w["w"]:
-            out.append({"t": round(w["s"], 2), "before": old, "after": w["w"]})
+        old = a.get(round(w["s"], 2), [None])
+        if w["w"] not in old:
+            out.append({"t": round(w["s"], 2), "before": old[0], "after": w["w"]})
     return out
 
 
 def _copy(src: str, dst: str) -> None:
     with open(src, "rb") as f, open(dst, "wb") as g:
         g.write(f.read())
-
-
-def _dump(obj, path: str) -> None:
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(obj, f, ensure_ascii=False, indent=1 if path.endswith(FILE) else None)
-    os.replace(tmp, path)

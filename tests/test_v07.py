@@ -420,6 +420,33 @@ def test_restore_brings_back_a_project_that_opens_its_vod(disks):
     assert str(disks["proj"]) in fcp and str(disks["archive"]) not in fcp
 
 
+def test_restore_never_overwrites_newer_local_work(disks):
+    ST.archive(disks["prof"], names=[STREAM], dry_run=False)
+    clip = disks["proj"] / "01 - Un clip.mp4"
+    _os.utime(clip, (2e9, 2e9))
+    assert ST.restore(STREAM, disks["prof"])["ok"]                            # newer date, same content
+    _write(str(clip), b"n" * 2100)                                            # rendered again after archiving
+    _os.utime(clip, (2e9, 2e9))
+    with pytest.raises(ValueError, match="newer files"):
+        ST.restore(STREAM, disks["prof"])
+    assert clip.read_bytes() == b"n" * 2100
+    for name in ("..", "a/b", ""):
+        with pytest.raises(ValueError, match="folder name"):
+            ST.restore(name, disks["prof"])
+
+
+def test_a_stream_changed_while_it_was_copied_is_not_deleted(disks, monkeypatch):
+    real = ST.write_index
+
+    def slow_index(prof):                                                     # a clip is rendered meanwhile
+        _write(str(disks["proj"] / "02 - Nuevo.mp4"))
+        return real(prof)
+    monkeypatch.setattr(ST, "write_index", slow_index)
+    r = ST.archive(disks["prof"], names=[STREAM], dry_run=False, delete_source=True)
+    assert r["ok"] and r["deleted"] == [] and STREAM in r["not_deleted"]
+    assert (disks["proj"] / "02 - Nuevo.mp4").exists() and (disks["streams"] / "VODs" / VOD).exists()
+
+
 def test_status_reports_space_and_warns(disks):
     st = ST.status(disks["prof"])
     assert st["archive"]["connected"] and st["free_gb"] > 0
@@ -551,3 +578,20 @@ def test_v04_fit_clip_covers_the_boxes_and_keeps_sync(silent_vod, tmp_path, monk
     assert seen and all(len([b for b in boxes if b]) == 3 for boxes in seen)      # cam, counter, chat
     rep = verify(out, check_silence=False)
     assert rep.ok, rep.problems
+
+
+def test_a_vod_edited_straight_from_the_archive_disk_is_never_a_local_copy(disks):
+    """A project made here from a VOD that is only on the archive disk: the disk holds the original."""
+    vod = disks["month"] / "VODs" / VOD
+    vod.parent.mkdir(parents=True)
+    _os.replace(disks["streams"] / "VODs" / VOD, vod)
+    ST._relink(str(disks["proj"]), str(vod))
+    prof = {k: v for k, v in disks["prof"].items() if k != "vods_root"}        # guessed from the projects
+    it = next(i for i in ST.local_items(prof) if i["name"] == STREAM)
+    assert it["vod"] == str(vod) and it["vod_size"] == 0                       # takes no space here
+    r = ST.archive(prof, names=[STREAM], dry_run=False, delete_source=True)
+    assert r["ok"], r["problems"]
+    assert vod.exists() and str(vod) not in r["deleted"]
+    assert not disks["proj"].exists()
+    from streamcut.project import Project
+    assert _os.path.samefile(Project(str(disks["month"] / "Clips" / STREAM)).src, vod)

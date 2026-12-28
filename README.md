@@ -125,7 +125,7 @@ streamcut doctor          # debe terminar con "all good"
 ```
 
 Extras: `faces` instala OpenCV y Pillow, necesarios para seguir la cara y para el estilo v04. `mcp`
-instala el servidor para agentes de IA. `dev` instala pytest.
+instala el servidor para agentes de IA. `dev` instala pytest y ruff.
 
 ### 2. Dile a streamcut quién eres (una vez)
 

@@ -16,11 +16,15 @@ leftovers (.DS_Store, AppleDouble "._*" files on exFAT disks) are ignored.
 from __future__ import annotations
 
 import collections
-import json
+import filecmp
 import os
 import re
 import shutil
 import time
+import unicodedata
+
+from .config import HOME
+from .files import read_json, write_json, write_text
 
 VIDEO_EXT = (".mp4", ".mkv", ".mov", ".flv", ".ts")
 EXPORT_EXT = (".fcpxml", ".xml")          # editable projects: their absolute paths are rewritten in the archive
@@ -37,10 +41,11 @@ def ignored(name: str) -> bool:
 
 def files_of(path: str) -> dict:
     """{relative path: (size, mtime)} of every file under `path` (or of the file `path` itself, keyed by its
-    name), without macOS leftovers."""
+    name), without macOS leftovers. Paths are NFC: macOS gives accented names decomposed (NFD) and exFAT/NTFS
+    disks keep them composed, so "Qué" on the Mac and on the archive disk would not match otherwise."""
     if os.path.isfile(path):
         st = os.stat(path)
-        return {os.path.basename(path): (st.st_size, st.st_mtime)}
+        return {nfc(os.path.basename(path)): (st.st_size, st.st_mtime)}
     out = {}
     for root, dirs, files in os.walk(path):
         dirs[:] = [d for d in dirs if not ignored(d)]
@@ -48,8 +53,23 @@ def files_of(path: str) -> dict:
             if not ignored(f):
                 p = os.path.join(root, f)
                 st = os.stat(p)
-                out[os.path.relpath(p, path)] = (st.st_size, st.st_mtime)
+                out[nfc(os.path.relpath(p, path))] = (st.st_size, st.st_mtime)
     return out
+
+
+def nfc(name: str) -> str:
+    return unicodedata.normalize("NFC", name)
+
+
+def on_disk(folder: str, rel: str) -> str:
+    """Path of `rel` (a key of files_of) in `folder`. macOS opens a file by either spelling of its accents; other
+    systems only by the one it was saved with."""
+    path = os.path.join(folder, rel)
+    if not os.path.exists(path):
+        other = os.path.join(folder, unicodedata.normalize("NFD", rel))
+        if os.path.exists(other):
+            return other
+    return path
 
 
 def is_export(rel: str) -> bool:
@@ -106,14 +126,20 @@ def archive_root(prof: dict) -> str | None:
 
 def protected(prof: dict) -> list:
     """Paths never deleted: the creator's sound effects, streamcut's own folder (models, profiles)."""
-    out = [os.path.expanduser("~/.streamcut")]
+    out = [HOME]
     if prof.get("sfx_dir"):
         out.append(os.path.expanduser(prof["sfx_dir"]))
     return [os.path.abspath(p) for p in out]
 
 
+def _archived(path: str, prof: dict) -> bool:
+    """Is `path` on the archive already (the original, not a local copy)?"""
+    root = archive_root(prof)
+    return bool(root) and _inside(path, root)
+
+
 def _inside(path: str, folder: str) -> bool:
-    path, folder = os.path.abspath(path), os.path.abspath(folder)
+    path, folder = nfc(os.path.abspath(path)), nfc(os.path.abspath(folder))
     return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
 
 
@@ -122,7 +148,7 @@ def _inside(path: str, folder: str) -> bool:
 def _project(path: str) -> dict | None:
     """project.json of a stream folder (None if it is not a streamcut project)."""
     try:
-        return json.load(open(os.path.join(path, "_trabajo", "project.json")))
+        return read_json(os.path.join(path, "_trabajo", "project.json"))
     except (OSError, ValueError):
         return None
 
@@ -163,7 +189,8 @@ def local_items(prof: dict) -> list:
                   "size": sum(s for s, _t in fs.values()), "files": len(fs),
                   "newest": max((t for _s, t in fs.values()), default=os.path.getmtime(path)),
                   "vod": vod if vod and os.path.exists(vod) else None}
-            it["vod_size"] = os.path.getsize(it["vod"]) if it["vod"] else 0
+            # a VOD edited straight from the archive disk takes no space here
+            it["vod_size"] = os.path.getsize(it["vod"]) if it["vod"] and not _archived(it["vod"], prof) else 0
             if meta and not it["vod"] and vod:
                 it["vod_missing"] = vod
             items.append(it)
@@ -193,7 +220,9 @@ def destinations(item: dict, prof: dict, root: str) -> dict:
         return {"dest": os.path.join(month_dir, vod_dir, item["name"]), "vod_dest": None, "relink": False}
     dest = os.path.join(month_dir, clips_dir, item["name"])
     out = {"dest": dest, "vod_dest": None, "relink": False}
-    if item.get("vod"):
+    if item.get("vod") and _archived(item["vod"], prof):
+        out.update({"vod_dest": item["vod"], "relink": True})     # stays where it is
+    elif item.get("vod"):
         rel = os.path.relpath(item["vod"], os.path.join(item["path"], "_trabajo"))
         vd = os.path.normpath(os.path.join(dest, "_trabajo", rel))
         if not _inside(vd, month_dir) or _inside(vd, dest):
@@ -310,7 +339,7 @@ def copy(src: str, dest: str, progress=None, done: list | None = None) -> int:
     copied = 0
     have = files_of(dest) if os.path.exists(dest) else {}
     for rel, st in files_of(src).items():
-        s = src if os.path.isfile(src) else os.path.join(src, rel)
+        s = src if os.path.isfile(src) else on_disk(src, rel)
         d = dest if os.path.isfile(src) else os.path.join(dest, rel)
         if os.path.isfile(src):
             dst_st = (os.path.getsize(dest), os.path.getmtime(dest)) if os.path.exists(dest) else None
@@ -331,7 +360,7 @@ def check(src: str, dest: str) -> list:
     if os.path.isfile(src):
         if not os.path.exists(dest):
             return [f"missing: {dest}"]
-        b = {os.path.basename(src): (os.path.getsize(dest), os.path.getmtime(dest))}
+        b = {nfc(os.path.basename(src)): (os.path.getsize(dest), os.path.getmtime(dest))}
     else:
         b = files_of(dest) if os.path.exists(dest) else {}
     out = []
@@ -361,10 +390,10 @@ def _relink(project_dir: str, vod: str) -> None:
     for name in ("project.json", "clips.json"):
         p = os.path.join(work, name)
         if os.path.exists(p):
-            d = json.load(open(p))
+            d = read_json(p)
             if "src" in d:
                 d["src"] = relative(vod, work)
-                json.dump(d, open(p, "w"), ensure_ascii=False, indent=1)
+                write_json(p, d)
 
 
 def plan(prof: dict | None = None, month: str | None = None, names: list | None = None,
@@ -422,7 +451,9 @@ def archive(prof: dict | None = None, month: str | None = None, names: list | No
         if progress:
             progress({"done_gb": gb(n), "total_gb": gb(total), "pct": round(100 * n / total) if total else 100})
 
+    before = {}                                         # what each source was when it was copied
     for r in p["items"]:
+        before[r["path"]] = (files_of(r["path"]), files_of(r["vod"]) if r.get("vod") else None)
         copied += copy(r["path"], r["dest"], prog, done)
         bad = check(r["path"], r["dest"])
         if r.get("vod") and r.get("vod_dest"):
@@ -437,15 +468,21 @@ def archive(prof: dict | None = None, month: str | None = None, names: list | No
     write_index(prof)
     out = {**p, "dry_run": False, "copied_gb": gb(copied), "problems": problems, "ok": not problems}
     if delete_source:
-        out["deleted"] = [] if problems else delete_local(prof, p["items"])
+        # copying takes hours: a stream edited or rendered meanwhile is not (all) in the archive
+        changed = [r["name"] for r in p["items"] if before[r["path"]] !=
+                   (files_of(r["path"]), files_of(r["vod"]) if r.get("vod") else None)]
+        out["deleted"] = ([] if problems else
+                          delete_local(prof, [r for r in p["items"] if r["name"] not in changed]))
         if problems:
             out["not_deleted"] = "some files did not check out: nothing was deleted"
+        elif changed:
+            out["not_deleted"] = f"changed while copying, not deleted (archive again): {', '.join(changed)}"
     return out
 
 
 def delete_local(prof: dict, rows: list) -> list:
-    """Delete archived local copies (after archive() checked them). Refuses anything outside clips_root or the
-    VOD folder, the folders themselves, and anything holding the creator's tools."""
+    """Delete archived local copies (after archive() checked them). Refuses anything in the archive itself or
+    outside clips_root and the VOD folder, the folders themselves, and anything holding the creator's tools."""
     root = _root(prof)
     vr = vods_root(prof, [{"vod": r.get("vod")} for r in rows])
     allowed = [x for x in (root, vr) if x]
@@ -459,7 +496,7 @@ def delete_local(prof: dict, rows: list) -> list:
         for t in targets:
             t = os.path.abspath(t)
             if (not any(_inside(t, a) and t != a for a in allowed) or any(_inside(k, t) or _inside(t, k) for k in keep)
-                    or t in staying or not os.path.exists(t)):
+                    or t in staying or _archived(t, prof) or not os.path.exists(t)):
                 continue
             if os.path.isdir(t):
                 shutil.rmtree(t)
@@ -500,14 +537,16 @@ def write_index(prof: dict) -> str:
     """Add or refresh streamcut's index at the end of the archive's LEEME/README; the rest of the file (what
     the creator wrote) is kept."""
     path = index_path(prof)
-    text = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
+    text = ""
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
     if INDEX_START in text and INDEX_END in text:
         a, b = text.index(INDEX_START), text.index(INDEX_END) + len(INDEX_END)
         text = text[:a] + index_text(prof).rstrip("\n") + text[b:]
     else:
         text = (text.rstrip("\n") + "\n\n" if text.strip() else "") + index_text(prof)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(text)
+    write_text(path, text)
     return path
 
 
@@ -515,6 +554,8 @@ def write_index(prof: dict) -> str:
 
 def find_archived(prof: dict, name: str) -> str:
     """Path of stream folder `name` in the archive (any month)."""
+    if not name or os.path.basename(name) != name or name in (".", ".."):
+        raise ValueError(f"give a stream folder name, not a path: {name!r}")
     root = archive_root(prof)
     if not root or not os.path.isdir(root):
         raise ValueError(f"the archive disk is not connected ({root} not found)")
@@ -528,7 +569,8 @@ def find_archived(prof: dict, name: str) -> str:
 
 def restore(name: str, prof: dict | None = None, with_vod: bool = True, progress=None) -> dict:
     """Bring stream `name` (and its VOD) back from the archive to clips_root, to edit or re-render it. Files
-    already here and up to date are skipped. The archive copy is kept."""
+    already here and up to date are skipped. The archive copy is kept. ValueError if something here is newer than
+    in the archive: it would be lost."""
     from . import creator
     from .project import absolute
     prof = prof or creator.load()
@@ -546,6 +588,12 @@ def restore(name: str, prof: dict | None = None, with_vod: bool = True, progress
         if not os.path.exists(vod_src):
             raise ValueError(f"the VOD of {name!r} is not in the archive ({vod_src})")
     total = files_of(src)
+    here = files_of(dest) if os.path.isdir(dest) else {}
+    newer = [f for f, st in total.items() if f in here and not is_export(f) and here[f][1] > st[1] + MTIME_TOL
+             and not filecmp.cmp(on_disk(src, f), on_disk(dest, f), shallow=False)]
+    if newer:
+        raise ValueError(f"{dest} has newer files than the archive ({', '.join(sorted(newer)[:3])}"
+                         f"{', ...' if len(newer) > 3 else ''}): archive it first, or move that folder away")
     size = sum(s for s, _t in total.values()) + (os.path.getsize(vod_src) if vod_src else 0)
     done = [0]
 

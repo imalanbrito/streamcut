@@ -5,7 +5,6 @@ The audio is transcribed in blocks (15 min by default) with a small overlap on b
 """
 from __future__ import annotations
 
-import json
 import os
 import re
 import sys
@@ -14,6 +13,7 @@ import wave
 
 import numpy as np
 
+from .files import read_json, write_json, write_text
 from .media import extract_track
 
 CHUNK = 900.0      # seconds per block
@@ -59,11 +59,11 @@ def read_state(workdir: str) -> dict | None:
     """{"done": seconds, "total": seconds, "chunk": seconds} of the last run, from transcribe_state.json
     or, for runs made before it existed, from progress.txt ("8100/9917 s of audio ...")."""
     try:
-        return json.load(open(os.path.join(workdir, STATE)))
+        return read_json(os.path.join(workdir, STATE))
     except (OSError, ValueError):
         pass
     try:
-        m = re.match(r"(\d+)/(\d+) s", open(os.path.join(workdir, "progress.txt")).readline())
+        m = re.match(r"(\d+)/(\d+) s", open(os.path.join(workdir, "progress.txt"), encoding="utf-8").readline())
     except OSError:
         return None
     return {"done": float(m.group(1)), "total": float(m.group(2)), "chunk": None} if m else None
@@ -82,13 +82,6 @@ def resume_from(state: dict | None, dur: float, chunk: float) -> float | None:
     if blocks <= 0 or abs(blocks * chunk - done) > 1.0:
         return 0.0
     return blocks * chunk
-
-
-def _dump(obj, path: str) -> None:
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(obj, f, ensure_ascii=False)
-    os.replace(tmp, path)
 
 
 def _stamp_seconds(line: str) -> float | None:
@@ -129,17 +122,19 @@ def transcribe(src: str, workdir: str, mic_track: int = 3, model: str = "small",
         print("transcript already complete (use force to start over)", file=sys.stderr)
         return out
     from . import corrections as C
+    # with corrections already made, what is heard goes to the original transcript and words.json is made from it:
+    # a run interrupted twice then resumes from everything it had, not from the first interruption
     raw_path = C.original_path(workdir) if os.path.exists(C.original_path(workdir)) else out
     if start:
         try:
-            words = [x for x in json.load(open(raw_path)) if x["s"] < start]
-            kept_lines = [ln for ln in open(seg_path) if (_stamp_seconds(ln) or 0) < start]
+            words = [x for x in read_json(raw_path) if x["s"] < start]
+            kept_lines = [ln for ln in open(seg_path, encoding="utf-8") if (_stamp_seconds(ln) or 0) < start]
             print(f"resuming at {_stamp(start)} ({len(words)} words kept)", file=sys.stderr, flush=True)
         except (OSError, ValueError):
             start, words, kept_lines = 0.0, [], []
     m = WhisperModel(model, device="cpu", compute_type="int8", cpu_threads=threads)
     t0 = time.time()
-    with open(seg_path, "w") as ft:
+    with open(seg_path, "w", encoding="utf-8") as ft:
         ft.writelines(kept_lines)
         for read_from, read_to, own_start, own_end in chunks(dur, chunk, start=start or 0.0):
             x = _read(w, read_from, read_to)
@@ -154,17 +149,18 @@ def transcribe(src: str, workdir: str, mic_track: int = 3, model: str = "small",
                 ft.write(f"{_stamp(new[0]['s'])} {' '.join(x['w'] for x in new)}\n")
                 words += new
             ft.flush()
-            _dump(words, out)
-            _dump({"done": own_end, "total": dur, "chunk": chunk}, os.path.join(workdir, STATE))
+            write_json(raw_path, words, indent=None)
+            if raw_path != out:
+                C.fix(workdir)
+            write_json(os.path.join(workdir, STATE), {"done": own_end, "total": dur, "chunk": chunk}, indent=None)
             msg = f"{own_end:.0f}/{dur:.0f} s of audio, {time.time() - t0:.0f} s elapsed, {len(words)} words"
-            open(os.path.join(workdir, "progress.txt"), "w").write(msg + "\n")
+            write_text(os.path.join(workdir, "progress.txt"), msg + "\n")
             print(msg, file=sys.stderr, flush=True)
     words = C.join_numbers(words)
     if corrections:
         words = apply_corrections(words, corrections)
-    _dump(words, out)
-    if C.load(workdir):                       # corrections made earlier: keep this as the original, re-apply
-        os.replace(out, C.original_path(workdir))
+    write_json(raw_path, words, indent=None)
+    if raw_path != out or C.load(workdir):    # corrections made earlier: re-apply them
         C.fix(workdir)
     return out
 

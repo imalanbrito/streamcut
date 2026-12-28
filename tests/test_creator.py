@@ -75,7 +75,6 @@ def test_second_creator_end_to_end(tmp_path, monkeypatch):
     from streamcut.config import Layout
     from streamcut.profile import detect
     from streamcut.summary import timeline_model as tm
-    from streamcut.verify import verify
 
     vod = str(tmp_path / "2026-11-30 20-00-00.mp4")
     subprocess.run(["ffmpeg", "-v", "error", "-y",

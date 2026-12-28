@@ -2,15 +2,45 @@
 from __future__ import annotations
 
 import functools
+import os
 import re
 import subprocess
+import sys
 import wave
 
 import numpy as np
 
+from .files import replacing, write_text
+
+
+class FFmpegError(RuntimeError):
+    """ffmpeg failed; the message is what it said (the agent sees it as the job's error)."""
+
 
 def run(cmd: list[str]) -> None:
-    subprocess.run(cmd, check=True)
+    p = subprocess.run(cmd, stderr=subprocess.PIPE)
+    err = p.stderr.decode(errors="replace").strip()
+    if p.returncode:
+        raise FFmpegError(f"{os.path.basename(cmd[0])} failed (exit {p.returncode}): {err[-1500:] or 'no message'}")
+    if err:
+        print(err, file=sys.stderr)
+
+
+def concat_line(path: str) -> str:
+    """A line of a concat demuxer list. Quotes in the path are escaped: folders are named by people."""
+    return "file '" + os.path.abspath(path).replace("'", "'\\''") + "'"
+
+
+def write_concat(list_path: str, paths: list) -> str:
+    write_text(list_path, "".join(concat_line(p) + "\n" for p in paths))
+    return list_path
+
+
+def filter_path(path: str) -> str:
+    """A path as a filter option inside a filtergraph: escaped once for the option and again for the graph
+    (ffmpeg's two levels), so a folder may have commas, colons, quotes or brackets."""
+    v = re.sub(r"([\\':])", r"\\\1", path)
+    return re.sub(r"([\\'\[\],;])", r"\\\1", v)
 
 
 def ffmpeg(*args: str) -> None:
@@ -49,7 +79,8 @@ def duration(path: str, stream: str | None = None) -> float:
 
 def extract_track(src: str, track: int, out_wav: str, rate: int = 16000) -> None:
     """Extract one audio track (OBS multitrack recording) as mono WAV."""
-    ffmpeg("-i", src, "-vn", "-map", f"0:a:{track}", "-ac", "1", "-ar", str(rate), out_wav)
+    with replacing(out_wav) as tmp:          # an interrupted extraction must not pass for the whole track
+        ffmpeg("-i", src, "-vn", "-map", f"0:a:{track}", "-ac", "1", "-ar", str(rate), tmp)
 
 
 def read_track(src: str, track: int, a: float, b: float, rate: int = 16000) -> np.ndarray:

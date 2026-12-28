@@ -6,7 +6,16 @@ Todos los cambios importantes. Las versiones siguen las etapas de [docs/ROADMAP.
 
 ## [Sin publicar]
 
+## [0.8.0] — 2026-12-27
+
+Reúne todo lo hecho desde la 0.4.0 (etapas v0.4.1 a v0.7), los videos sin facecam y una revisión general del código.
+
 ### Agregado
+- **Videos sin facecam** (vlogs, podcasts con una cámara): `framing: "vlog"` por clip o en el perfil de creador hace un
+  recorte 9:16 que sigue la cara en todo el cuadro; `wide_ranges` muestra el 16:9 completo en esos tramos y
+  `content_box` limita el recorte (p. ej. para dejar fuera subtítulos ya quemados).
+- **Varios nombres de canal** (`handles` en el perfil): un clip elige el suyo con `"handle": "<clave>"`, con su color,
+  borde e ícono, para publicarlo en otra plataforma.
 - **Vista completa en los clips v04** (`game_view: "fit"` por clip o en el perfil de creador): la cara arriba y el
   cuadro completo del stream 16:9 a todo lo ancho, para reacciones a tráileres y shows; en ese panel se difuminan
   la cámara chica de la escena, el contador y el chat.
@@ -29,6 +38,7 @@ Todos los cambios importantes. Las versiones siguen las etapas de [docs/ROADMAP.
   tarjeta; tarjetas de chat (`chat_cards`); título de cada capítulo; contador de espectadores por capítulo
   (`"viewer_count": true`); blanco y negro (`bw_ranges`). Sin stickers de texto. Se compone cada tramo antes
   de las transiciones. Los proyectos editables lo marcan con marcadores.
+- `STREAMCUT_HOME` cambia la carpeta `~/.streamcut`, y una guía para hacer forks en `CONTRIBUTING.md`.
 - Perfil de OBS: `summary_card`, el recuadro de la tarjeta de cámara del resumen.
 
 ### Cambiado
@@ -43,6 +53,28 @@ Todos los cambios importantes. Las versiones siguen las etapas de [docs/ROADMAP.
   palabras quedaba en silencio y el clip o el resumen no pasaban la verificación. Ahora, fuera de los tramos
   `keep`, cada pausa de 0.45 s o más se compara con la mezcla del VOD y se corta si ahí no suena nada.
   `streamcut summary plan` acepta `--src` (el VOD) para hacerlo también en el resumen.
+- **Clips que se perdían** cuando el agente llamaba varias herramientas a la vez (12 `add_clip` simultáneos dejaban
+  uno). Lo mismo con `verify.json`, `jobs.json`, `scenes.json` y `project.json`. Un trabajo ya no se puede lanzar
+  dos veces a la vez.
+- Renders que fallaban en carpetas con apóstrofos, comas, corchetes, dos puntos o punto y coma en el nombre.
+- Un render que falla ya no destruye el video anterior, y sus temporales se borran también en el resumen.
+- `creator.json` o `corrections.json` con un error de sintaxis se sobrescribían al guardar: ahora se avisa.
+- `transcribe` por MCP usaba español aunque el perfil dijera otro idioma.
+- Una transcripción interrumpida dos veces después de corregir palabras perdía bloques; una extracción del
+  micrófono interrumpida se tomaba por completa.
+- `update_clip` no aceptaba `h:mm:ss` en `sfx` ni en `sub_from`.
+- FCPXML inválido con comillas en un título o espacios en el nombre de un efecto; los subtítulos llevan el idioma del
+  creador (antes siempre español).
+- Un proyecto hecho aquí con un VOD que solo está en el disco de archivo ya no cuenta ese VOD como copia local: sin
+  `vods_root` en el perfil, `archive --delete` podía borrar el original del disco.
+- Archivar en un disco exFAT o NTFS: los nombres con acentos ya no se dan por faltantes, y los archivos `._*` de macOS
+  ya no interrumpen la reescritura de los proyectos editables.
+- `fix_words` ya no reporta como cambiadas dos palabras que empiezan en el mismo instante.
+- `restore` se niega a sobrescribir trabajo local más nuevo que el archivo, y `archive --delete` no borra un stream
+  que cambió mientras se copiaba.
+- Los errores de ffmpeg dicen qué falló, no solo el código de salida.
+- Página web: un clip que cambia mientras se reproduce ya no se queda viejo, no se mezclan dos
+  streams al cambiar rápido, y solo responde a `127.0.0.1` / `localhost`.
 
 ## [0.4.0] — 2026-12-04
 
@@ -132,3 +164,4 @@ Motor inicial: transcripción, momentos candidatos, clips verticales, plan / ren
 exportación a FCPXML.
 
 [0.4.0]: https://github.com/imalanbrito/streamcut/releases/tag/v0.4.0
+[0.8.0]: https://github.com/imalanbrito/streamcut/releases/tag/v0.8.0

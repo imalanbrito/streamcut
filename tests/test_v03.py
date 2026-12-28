@@ -244,7 +244,7 @@ def test_joined_chapters_keep_audio_and_video_together(tmp_path):
     paths, frames = [], [143, 211, 97, 180]
     for k, nf in enumerate(frames):
         p = str(tmp_path / f"chapter_{k}.mp4")
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc2=size=320x180:rate=60",
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=60",
                         "-f", "lavfi", "-i", f"sine=frequency={300 + 50 * k}:sample_rate=48000",
                         "-filter_complex", f"[0:v]trim=end_frame={nf}[v];[1:a]atrim=duration={nf / 60:.6f}[a]",
                         "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", p],

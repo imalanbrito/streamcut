@@ -11,12 +11,15 @@ Examples: examples/creators/*.json.
 from __future__ import annotations
 
 import copy
-import json
 import os
 import re
+import sys
 import time
 
-PATH = os.path.expanduser("~/.streamcut/creator.json")
+from .config import HOME
+from .files import lock, read_user_json, write_json
+
+PATH = os.path.join(HOME, "creator.json")
 
 DEFAULTS: dict = {
     "name": "",
@@ -42,6 +45,10 @@ DEFAULTS: dict = {
     "handle_seconds": 3.5,          # how long the tag stays when it pops in
     "handle_outro": True,           # show the tag again in the last 2 s (a call to follow)
     "handle_color": [145, 70, 255], # style v04: pill colour (RGB)
+    "handles": {},                  # other channel names a clip can pick with "handle": "<key>":
+                                    # {"<key>": {"text": "@name", "color": [r, g, b], "icon": "<png path>"|"none",
+                                    #            "border": [r, g, b] | None (no border)}}
+    "framing": "stream",            # v04 vertical clips: "stream" (facecam box + game) or "vlog" (no facecam)
     "accent_color": [255, 214, 0],  # style v04: key words, chat card border
     "key_words": [],                # style v04: words always shown in the accent colour
     "summary_style": "classic",     # horizontal summary: "classic" (karaoke subtitles, stickers) or "v05" (camera card, words on it)
@@ -70,8 +77,9 @@ def load(p: str | None = None) -> dict:
     """The creator profile merged over the defaults (defaults alone if there is none)."""
     out = copy.deepcopy(DEFAULTS)
     try:
-        data = json.load(open(p or path()))
-    except (OSError, ValueError):
+        data = read_user_json(p or path())
+    except (OSError, ValueError) as e:
+        print(f"warning: creator profile ignored, using the defaults: {e}", file=sys.stderr)
         data = {}
     out.update({k: v for k, v in data.items() if not k.startswith("_")})
     out["_exists"] = bool(data)
@@ -81,16 +89,11 @@ def load(p: str | None = None) -> dict:
 def save(fields: dict, p: str | None = None) -> dict:
     """Merge `fields` into the creator profile file and return the result."""
     p = p or path()
-    try:
-        data = json.load(open(p))
-    except (OSError, ValueError):
-        data = {}
     unknown = set(fields) - set(DEFAULTS)
     if unknown:
         raise ValueError(f"unknown creator fields: {sorted(unknown)} (known: {sorted(DEFAULTS)})")
-    data.update(fields)
-    os.makedirs(os.path.dirname(os.path.abspath(p)), exist_ok=True)
-    json.dump(data, open(p, "w"), ensure_ascii=False, indent=1)
+    with lock(p):
+        write_json(p, {**read_user_json(p), **fields})
     return load(p)
 
 

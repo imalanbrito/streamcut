@@ -18,12 +18,12 @@ screen / without the card. The agent gets a warning per segment before rendering
 from __future__ import annotations
 
 import base64
-import json
 import os
 
 import numpy as np
 
 from .config import CANVAS_W, Layout
+from .files import lock, read_json, write_json
 
 SAMPLE_FPS = 2.0
 CAM_LIKE = 0.5            # correlation with a reference thumbnail of the box above which the camera is there
@@ -266,12 +266,7 @@ def _key(a: float, b: float, fps: float) -> str:
 
 
 def _load(path: str | None, cam_box: tuple, src: str) -> dict:
-    cache = {}
-    if path and os.path.exists(path):
-        try:
-            cache = json.load(open(path))
-        except ValueError:
-            cache = {}
+    cache = read_json(path, {}) if path else {}
     key_cam = ",".join(f"{v:.0f}" for v in cam_box)
     if cache.get("cam") != key_cam or cache.get("src") != os.path.basename(src):
         cache = {"cam": key_cam, "src": os.path.basename(src), "segments": {}}
@@ -318,10 +313,10 @@ def analyze(src: str, segs: list, layout: Layout, work: str | None = None, fps: 
             for a, b in missing:
                 cache["segments"][_key(a, b, fps)] = sample(src, a, b, cam_box, refs, fps)
         if path:
-            os.makedirs(work, exist_ok=True)
-            tmp = path + ".tmp"
-            json.dump(cache, open(tmp, "w"))
-            os.replace(tmp, path)
+            with lock(path):                     # keep what another thread analysed meanwhile
+                other = _load(path, cam_box, src)["segments"]
+                cache["segments"] = {**other, **cache["segments"]}
+                write_json(path, cache, indent=None)
     return _result(cache, segs, fps)
 
 
